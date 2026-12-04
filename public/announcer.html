@@ -4,30 +4,67 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>Flipbook MD · Announcer</title>
+  <title>Flipbook MD · Presenter</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
 </head>
 <body class="announcer">
   <header class="topbar">
-    <a class="brand" href="/" target="_blank" rel="noopener noreferrer" aria-label="Flipbook MD home">FLIPBOOK <span>MD</span></a>
-    <div class="topbar-right"><span id="deck-title">Loading presentation…</span><a class="view-link" href="/" target="_blank" rel="noopener noreferrer">Deck</a><button id="fullscreen" class="icon-button" title="Toggle fullscreen (F)" aria-label="Toggle fullscreen">⛶</button></div>
+    <div class="topbar-left">
+      <a class="brand" href="/" target="_blank" rel="noopener noreferrer" aria-label="Flipbook MD home">FLIPBOOK <span>MD</span></a>
+      <span id="deck-title" class="deck-title">Loading presentation…</span>
+    </div>
+    <div class="presenter-clock-group">
+      <div class="timer-widget" aria-label="Speaker timer">
+        <span id="speaker-timer" class="timer-display">00:00</span>
+        <button id="timer-toggle" class="hud-button timer-button" type="button" aria-pressed="false">Start</button>
+        <button id="timer-reset" class="hud-button timer-button" type="button">Reset</button>
+      </div>
+      <span id="wall-clock" class="wall-clock" aria-label="Current time">--:--</span>
+    </div>
+    <div class="topbar-right">
+      <a class="view-link" href="/" target="_blank" rel="noopener noreferrer">Deck</a>
+      <button id="fullscreen" class="icon-button" type="button" title="Toggle fullscreen (F)" aria-label="Toggle fullscreen">⛶</button>
+    </div>
   </header>
-  <main>
-    <section id="slide" class="slide" aria-live="polite" aria-label="Current slide">
-      <p class="loading">Loading your slides…</p>
+
+  <main class="presenter-main">
+    <section class="presenter-stage" aria-label="Current slide">
+      <div class="panel-label">Current slide</div>
+      <section id="slide" class="slide" aria-live="polite" aria-label="Current slide">
+        <p class="loading">Loading your slides…</p>
+      </section>
     </section>
-    <aside class="notes-panel" aria-label="Speaker notes">
-      <h2>Notes</h2>
-      <div id="notes" class="notes-body" aria-live="polite"><p class="notes-empty">No notes for this slide.</p></div>
+
+    <aside class="presenter-sidebar" aria-label="Up next and speaker notes">
+      <section class="up-next-panel" aria-label="Up next slide">
+        <div class="panel-label">Up next</div>
+        <div class="up-next-frame">
+          <div id="up-next-slide" class="up-next-slide" aria-live="polite"></div>
+        </div>
+      </section>
+
+      <section class="notes-panel" aria-label="Speaker notes">
+        <div class="notes-header">
+          <h2>Notes</h2>
+          <div class="notes-scale-controls" role="group" aria-label="Notes font size">
+            <button id="notes-scale-down" class="hud-button scale-button" type="button" aria-label="Decrease notes font size" title="Decrease notes font size">A-</button>
+            <button id="notes-scale-up" class="hud-button scale-button" type="button" aria-label="Increase notes font size" title="Increase notes font size">A+</button>
+          </div>
+        </div>
+        <div id="notes" class="notes-body" aria-live="polite"><p class="notes-empty">No notes for this slide.</p></div>
+      </section>
     </aside>
-    <nav class="controls" aria-label="Slide navigation">
-      <button id="previous" class="nav-button" type="button" aria-label="Previous slide">← <span>Previous</span></button>
-      <button id="play" class="nav-button primary" type="button" aria-pressed="false" aria-label="Play">▶ <span>Play</span></button>
-      <div class="slide-meta"><span id="counter">— / —</span><div class="progress"><div id="progress-bar"></div></div></div>
-      <button id="next" class="nav-button" type="button" aria-label="Next slide"><span>Next</span> →</button>
-    </nav>
+
+    <section class="presenter-bottom" aria-label="Slide navigation and jump strip">
+      <div id="slide-strip" class="slide-strip" role="navigation" aria-label="Slide jump strip"></div>
+      <nav class="controls" aria-label="Slide navigation">
+        <button id="previous" class="nav-button" type="button" aria-label="Previous slide">← <span>Previous</span></button>
+        <button id="play" class="nav-button primary" type="button" aria-pressed="false" aria-label="Play">▶ <span>Play</span></button>
+        <div class="slide-meta"><span id="counter">— / —</span><div class="progress"><div id="progress-bar"></div></div></div>
+        <button id="next" class="nav-button" type="button" aria-label="Next slide"><span>Next</span> →</button>
+      </nav>
+    </section>
   </main>
-  <footer><span>Made with <strong>Flipbook MD</strong></span><span>Speaker notes · ← / → or Space · P play</span></footer>
 </body>
 </html>
