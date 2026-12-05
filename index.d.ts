@@ -664,3 +664,17 @@ export class ReservedNameError extends Error {
   code: "RESERVED_NAME";
   field: "name";
 }
+
+// Source map extraction (US-38).
+export type SourceMapBlockKind = "heading" | "paragraph" | "list_item" | "blockquote" | "code";
+export interface SourceMapBlock {
+  line: number;
+  endLine: number;
+  kind: SourceMapBlockKind;
+  text: string;
+}
+export interface ExtractSlideSourceMapOptions {
+  lineOffset?: number;
+  slideIndex?: number;
+}
+export function extractSlideSourceMap(markdown: string, options?: ExtractSlideSourceMapOptions): SourceMapBlock[];

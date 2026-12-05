@@ -15,6 +15,7 @@ export * from "./src/group-ops.js";
 export * from "./src/presentation.js";
 export * from "./src/server.js";
 export * from "./src/slides.js";
+export * from "./src/sourcemap.js";
 export * from "./src/templates.js";
 export * from "./src/theme.js";
 export * from "./src/writer.js";
