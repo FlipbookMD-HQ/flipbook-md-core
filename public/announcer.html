@@ -23,6 +23,7 @@
       <span id="wall-clock" class="wall-clock" aria-label="Current time">--:--</span>
     </div>
     <div class="topbar-right">
+      <button id="laser-toggle" class="hud-button" type="button" aria-pressed="false" aria-label="Toggle laser pointer" title="Laser pointer (L)">● <span>Laser</span></button>
       <a class="view-link" href="/" target="_blank" rel="noopener noreferrer">Deck</a>
       <button id="fullscreen" class="icon-button" type="button" title="Toggle fullscreen (F)" aria-label="Toggle fullscreen">⛶</button>
     </div>
@@ -44,15 +45,22 @@
         </div>
       </section>
 
-      <section class="notes-panel" aria-label="Speaker notes">
+      <section class="notes-panel" aria-label="Speaker notes and Q&amp;A">
         <div class="notes-header">
-          <h2>Notes</h2>
-          <div class="notes-scale-controls" role="group" aria-label="Notes font size">
+          <div class="sidebar-tabs" role="tablist" aria-label="Presenter sidebar tabs">
+            <button id="tab-notes" class="sidebar-tab" type="button" role="tab" aria-selected="true" aria-controls="notes">Notes</button>
+            <button id="tab-qa" class="sidebar-tab" type="button" role="tab" aria-selected="false" aria-controls="qa-panel">Q&amp;A <span id="qa-badge" class="qa-badge" hidden>0</span></button>
+          </div>
+          <div id="notes-scale-controls" class="notes-scale-controls" role="group" aria-label="Notes font size">
             <button id="notes-scale-down" class="hud-button scale-button" type="button" aria-label="Decrease notes font size" title="Decrease notes font size">A-</button>
             <button id="notes-scale-up" class="hud-button scale-button" type="button" aria-label="Increase notes font size" title="Increase notes font size">A+</button>
           </div>
         </div>
-        <div id="notes" class="notes-body" aria-live="polite"><p class="notes-empty">No notes for this slide.</p></div>
+        <div id="notes" class="notes-body" role="tabpanel" aria-labelledby="tab-notes" aria-live="polite"><p class="notes-empty">No notes for this slide.</p></div>
+        <div id="qa-panel" class="qa-panel" role="tabpanel" aria-labelledby="tab-qa" hidden>
+          <div id="qa-list" class="qa-list" aria-live="polite"></div>
+          <p id="qa-empty" class="qa-empty">No audience questions yet.</p>
+        </div>
       </section>
     </aside>
 
