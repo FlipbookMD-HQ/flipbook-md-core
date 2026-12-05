@@ -13,7 +13,14 @@
     <section id="slide" class="slide" aria-live="polite" aria-label="Current slide">
       <p class="loading">Loading your slides…</p>
     </section>
+    <div id="laser-dot" class="laser-dot" aria-hidden="true" hidden></div>
   </main>
+
+  <aside id="qa-spotlight" class="qa-spotlight" aria-live="polite" hidden>
+    <div class="qa-spotlight-label">Audience Question</div>
+    <p id="qa-spotlight-text" class="qa-spotlight-text"></p>
+    <span id="qa-spotlight-author" class="qa-spotlight-author"></span>
+  </aside>
 
   <nav class="hud" aria-label="Slide navigation">
     <button id="previous" class="hud-button nav-button" type="button" aria-label="Previous slide" title="Previous slide (←)">←</button>
@@ -25,6 +32,7 @@
     <span class="hud-sep" aria-hidden="true"></span>
     <button id="play" class="hud-button nav-button primary" type="button" aria-pressed="false" aria-label="Play" title="Play / Pause (P)">▶ <span>Play</span></button>
     <button id="grid-toggle" class="hud-button nav-button" type="button" aria-expanded="false" aria-controls="overview-grid" aria-label="Slide overview" title="Slide overview (G)">▦ <span>Grid</span></button>
+    <button id="qa-toggle" class="hud-button nav-button" type="button" aria-expanded="false" aria-controls="qa-drawer" aria-label="Ask a question" title="Ask a question (Q)">💬 <span>Q&amp;A</span></button>
     <a class="view-link hud-button" href="/announcer" target="_blank" rel="noopener noreferrer" title="Open Presenter View">Presenter</a>
     <button id="fullscreen" class="hud-button icon-button" type="button" title="Toggle fullscreen (F)" aria-label="Toggle fullscreen">⛶</button>
   </nav>
@@ -35,6 +43,21 @@
       <button id="grid-close" class="hud-button icon-button" type="button" aria-label="Close slide overview" title="Close (Esc)">✕</button>
     </div>
     <div id="overview-cards" class="overview-cards"></div>
+  </div>
+
+  <div id="qa-drawer" class="qa-drawer" role="dialog" aria-modal="true" aria-label="Ask a question" hidden>
+    <div class="qa-drawer-header">
+      <h2>Ask a question</h2>
+      <button id="qa-close" class="hud-button icon-button" type="button" aria-label="Close Q&amp;A" title="Close (Esc)">✕</button>
+    </div>
+    <form id="qa-form" class="qa-form">
+      <input id="qa-author" class="qa-input" type="text" maxlength="60" placeholder="Your name (optional)" aria-label="Your name (optional)">
+      <textarea id="qa-input" class="qa-textarea" rows="3" maxlength="280" required placeholder="Type a short question for the speaker…" aria-label="Your question"></textarea>
+      <div class="qa-form-actions">
+        <span id="qa-status" class="qa-status" aria-live="polite"></span>
+        <button id="qa-submit" class="hud-button primary" type="submit">Send</button>
+      </div>
+    </form>
   </div>
 </body>
 </html>

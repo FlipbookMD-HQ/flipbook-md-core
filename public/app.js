@@ -19,6 +19,25 @@ const timerDisplay = document.querySelector("#speaker-timer");
 const timerToggle = document.querySelector("#timer-toggle");
 const timerReset = document.querySelector("#timer-reset");
 const wallClock = document.querySelector("#wall-clock");
+const laserToggle = document.querySelector("#laser-toggle");
+const laserDot = document.querySelector("#laser-dot");
+const tabNotes = document.querySelector("#tab-notes");
+const tabQa = document.querySelector("#tab-qa");
+const qaBadge = document.querySelector("#qa-badge");
+const notesScaleControls = document.querySelector("#notes-scale-controls");
+const qaPanel = document.querySelector("#qa-panel");
+const qaList = document.querySelector("#qa-list");
+const qaEmpty = document.querySelector("#qa-empty");
+const qaToggle = document.querySelector("#qa-toggle");
+const qaDrawer = document.querySelector("#qa-drawer");
+const qaClose = document.querySelector("#qa-close");
+const qaForm = document.querySelector("#qa-form");
+const qaAuthor = document.querySelector("#qa-author");
+const qaInput = document.querySelector("#qa-input");
+const qaStatus = document.querySelector("#qa-status");
+const qaSpotlight = document.querySelector("#qa-spotlight");
+const qaSpotlightText = document.querySelector("#qa-spotlight-text");
+const qaSpotlightAuthor = document.querySelector("#qa-spotlight-author");
 
 const tabId = Math.random().toString(36).slice(2);
 let channel = null;
@@ -47,6 +66,19 @@ let speakerElapsedMs = 0;
 let speakerRunning = false;
 let speakerStartedAt = 0;
 let speakerInterval = null;
+
+let laserActive = false;
+let lastLaser = null;
+let laserRaf = 0;
+let laserPending = null;
+
+let qaItems = [];
+let qaDrawerOpen = false;
+let remoteEventsEnabled = false;
+let remoteQaEnabled = false;
+let eventsUrl = "/api/present-events";
+let qaUrl = "/api/qa";
+let eventSource = null;
 
 function mountSlide(host, { live = false } = {}) {
   if (host.shadowRoot) return host.shadowRoot;
@@ -302,19 +334,42 @@ function applyRemote(message) {
   remember();
 }
 
-channel?.addEventListener("message", (event) => {
-  const message = event.data;
+function handleIncomingEvent(message) {
   if (!message || message.tab === tabId) return;
   if (message.type === "hello") {
     if (leader) publish("play");
+    if (qaItems.length && document.body.classList.contains("announcer")) {
+      channel?.postMessage({ tab: tabId, type: "qa-sync", items: qaItems });
+    }
+    return;
+  }
+  if (message.type === "laser") {
+    applyLaserEvent(message);
+    return;
+  }
+  if (message.type === "qa-submit" || message.type === "qa-update") {
+    if (message.item) upsertQaItem(message.item);
+    return;
+  }
+  if (message.type === "qa-sync" && Array.isArray(message.items)) {
+    message.items.forEach((item) => upsertQaItem(item));
     return;
   }
   applyRemote(message);
+}
+
+channel?.addEventListener("message", (event) => {
+  handleIncomingEvent(event.data);
 });
 
 // The tab that runs the timer tells the others to stop when it closes or reloads,
 // so they do not keep showing Pause with nothing advancing.
 window.addEventListener("pagehide", () => {
+  if (laserActive) setLaserActive(false);
+  if (eventSource) {
+    eventSource.close();
+    eventSource = null;
+  }
   if (!leader || !playing) return;
   clearTimer();
   playing = false;
@@ -329,7 +384,7 @@ function hudHasFocus() {
 
 function hideHud() {
   if (!hud) return;
-  if (overviewOpen || hudHovered || hudHasFocus()) return;
+  if (overviewOpen || qaDrawerOpen || hudHovered || hudHasFocus()) return;
   hud.classList.add("is-hidden");
 }
 
@@ -340,7 +395,7 @@ function showHud() {
     clearTimeout(hudHideTimer);
     hudHideTimer = null;
   }
-  if (!overviewOpen && !hudHovered && !hudHasFocus()) {
+  if (!overviewOpen && !qaDrawerOpen && !hudHovered && !hudHasFocus()) {
     hudHideTimer = setTimeout(hideHud, HUD_IDLE_MS);
   }
 }
@@ -565,7 +620,301 @@ if (upNextRoot?.parentElement && typeof ResizeObserver !== "undefined") {
 
 window.addEventListener("resize", () => {
   if (overviewOpen) fitAllOverviewThumbs();
+  if (lastLaser?.active) positionLaserDot(lastLaser.x, lastLaser.y);
 });
+
+/* Synced laser pointer (/announcer -> /) */
+function emitPresentEvent(payload) {
+  channel?.postMessage(payload);
+  if (!remoteEventsEnabled) return;
+  fetch(eventsUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  }).catch(() => {});
+}
+
+function positionLaserDot(x, y) {
+  if (!laserDot || !slideRoot) return;
+  const rect = slideRoot.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const cx = Math.max(0, Math.min(1, x));
+  const cy = Math.max(0, Math.min(1, y));
+  laserDot.style.left = `${rect.left + cx * rect.width}px`;
+  laserDot.style.top = `${rect.top + cy * rect.height}px`;
+}
+
+function applyLaserEvent(message) {
+  if (!laserDot) return;
+  if (!message.active || !Number.isFinite(message.x) || !Number.isFinite(message.y)) {
+    lastLaser = null;
+    laserDot.hidden = true;
+    return;
+  }
+  lastLaser = { active: true, x: message.x, y: message.y };
+  positionLaserDot(message.x, message.y);
+  laserDot.hidden = false;
+}
+
+function setLaserActive(nextState) {
+  laserActive = Boolean(nextState);
+  if (laserToggle) laserToggle.setAttribute("aria-pressed", laserActive ? "true" : "false");
+  slideRoot?.classList.toggle("is-laser-active", laserActive);
+  if (!laserActive) {
+    laserPending = null;
+    if (laserRaf) {
+      cancelAnimationFrame(laserRaf);
+      laserRaf = 0;
+    }
+    emitPresentEvent({ tab: tabId, type: "laser", active: false });
+  }
+}
+
+function sendLaserPointer(event) {
+  if (!laserActive || !slideRoot) return;
+  const rect = slideRoot.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const x = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+  const y = Math.max(0, Math.min(1, (event.clientY - rect.top) / rect.height));
+  laserPending = { tab: tabId, type: "laser", active: true, x, y };
+  if (!laserRaf) {
+    laserRaf = requestAnimationFrame(() => {
+      laserRaf = 0;
+      if (laserPending && laserActive) {
+        emitPresentEvent(laserPending);
+        laserPending = null;
+      }
+    });
+  }
+}
+
+if (laserToggle && slideRoot) {
+  laserToggle.addEventListener("click", () => setLaserActive(!laserActive));
+  slideRoot.addEventListener("pointermove", sendLaserPointer);
+  slideRoot.addEventListener("pointerdown", sendLaserPointer);
+  slideRoot.addEventListener("pointerleave", () => {
+    if (laserActive) emitPresentEvent({ tab: tabId, type: "laser", active: false });
+  });
+  slideRoot.addEventListener("pointercancel", () => {
+    if (laserActive) emitPresentEvent({ tab: tabId, type: "laser", active: false });
+  });
+}
+
+/* Live audience Q&A (/ <-> /announcer) */
+function setSidebarTab(tab) {
+  if (!tabNotes || !tabQa || !notesRoot || !qaPanel) return;
+  const isQa = tab === "qa";
+  tabNotes.setAttribute("aria-selected", isQa ? "false" : "true");
+  tabQa.setAttribute("aria-selected", isQa ? "true" : "false");
+  notesRoot.hidden = isQa;
+  if (notesScaleControls) notesScaleControls.hidden = isQa;
+  qaPanel.hidden = !isQa;
+}
+
+tabNotes?.addEventListener("click", () => setSidebarTab("notes"));
+tabQa?.addEventListener("click", () => setSidebarTab("qa"));
+
+function renderQaSpotlight() {
+  if (!qaSpotlight || !qaSpotlightText || !qaSpotlightAuthor) return;
+  const highlighted = qaItems.find((item) => item.status === "highlighted");
+  if (!highlighted) {
+    qaSpotlight.hidden = true;
+    qaSpotlightText.textContent = "";
+    qaSpotlightAuthor.textContent = "";
+    return;
+  }
+  qaSpotlightText.textContent = highlighted.text;
+  qaSpotlightAuthor.textContent = highlighted.author ? `— ${highlighted.author}` : "";
+  qaSpotlight.hidden = false;
+}
+
+function renderQaList() {
+  if (!qaList || !qaEmpty) return;
+  const visible = qaItems.filter((item) => item.status !== "dismissed");
+  const openCount = visible.filter((item) => item.status !== "answered").length;
+  if (qaBadge) {
+    qaBadge.textContent = String(openCount);
+    qaBadge.hidden = openCount === 0;
+  }
+  qaEmpty.hidden = visible.length > 0;
+  const fragment = document.createDocumentFragment();
+  visible.forEach((item) => {
+    const card = document.createElement("article");
+    card.className = "qa-item";
+    if (item.status === "highlighted") card.classList.add("is-highlighted");
+    if (item.status === "answered") card.classList.add("is-answered");
+    card.dataset.qaId = item.id;
+
+    const meta = document.createElement("div");
+    meta.className = "qa-item-meta";
+    const author = document.createElement("span");
+    author.className = "qa-item-author";
+    author.textContent = item.author || "Audience";
+    const status = document.createElement("span");
+    status.className = "qa-item-status";
+    status.textContent = item.status === "open" ? "" : item.status;
+    meta.append(author, status);
+
+    const text = document.createElement("p");
+    text.className = "qa-item-text";
+    text.textContent = item.text;
+
+    const actions = document.createElement("div");
+    actions.className = "qa-item-actions";
+
+    const highlightBtn = document.createElement("button");
+    highlightBtn.type = "button";
+    highlightBtn.className = "qa-action-btn";
+    highlightBtn.dataset.action = "highlight";
+    highlightBtn.setAttribute("aria-pressed", item.status === "highlighted" ? "true" : "false");
+    highlightBtn.textContent = item.status === "highlighted" ? "Unhighlight" : "Highlight";
+    highlightBtn.addEventListener("click", () => updateQaStatus(item.id, item.status === "highlighted" ? "open" : "highlighted"));
+
+    const answerBtn = document.createElement("button");
+    answerBtn.type = "button";
+    answerBtn.className = "qa-action-btn";
+    answerBtn.dataset.action = "answer";
+    answerBtn.textContent = "Answer";
+    answerBtn.addEventListener("click", () => updateQaStatus(item.id, "answered"));
+
+    const dismissBtn = document.createElement("button");
+    dismissBtn.type = "button";
+    dismissBtn.className = "qa-action-btn";
+    dismissBtn.dataset.action = "dismiss";
+    dismissBtn.textContent = "Dismiss";
+    dismissBtn.addEventListener("click", () => updateQaStatus(item.id, "dismissed"));
+
+    actions.append(highlightBtn, answerBtn, dismissBtn);
+    card.append(meta, text, actions);
+    fragment.appendChild(card);
+  });
+  qaList.replaceChildren(fragment);
+}
+
+function upsertQaItem(incoming) {
+  if (!incoming || typeof incoming.id !== "string" || typeof incoming.text !== "string") return;
+  if (incoming.status === "highlighted") {
+    qaItems.forEach((existing) => {
+      if (existing.id !== incoming.id && existing.status === "highlighted") existing.status = "open";
+    });
+  }
+  const idx = qaItems.findIndex((item) => item.id === incoming.id);
+  if (idx >= 0) qaItems[idx] = { ...qaItems[idx], ...incoming };
+  else qaItems.unshift({ ...incoming });
+  renderQaList();
+  renderQaSpotlight();
+}
+
+function emitQaEvent(type, item) {
+  channel?.postMessage({ tab: tabId, type, item });
+  if (!remoteQaEnabled) return;
+  fetch(qaUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: type, item })
+  }).catch(() => {});
+}
+
+function updateQaStatus(id, nextStatus) {
+  const item = qaItems.find((entry) => entry.id === id);
+  if (!item) return;
+  if (nextStatus === "highlighted") {
+    qaItems.forEach((entry) => {
+      if (entry.id !== id && entry.status === "highlighted") entry.status = "open";
+    });
+  }
+  item.status = nextStatus;
+  renderQaList();
+  renderQaSpotlight();
+  emitQaEvent("qa-update", { ...item });
+}
+
+function openQaDrawer() {
+  if (!qaDrawer) return;
+  qaDrawerOpen = true;
+  qaDrawer.hidden = false;
+  qaToggle?.setAttribute("aria-expanded", "true");
+  if (qaStatus) qaStatus.textContent = "";
+  if (hudHideTimer) {
+    clearTimeout(hudHideTimer);
+    hudHideTimer = null;
+  }
+  qaInput?.focus();
+}
+
+function closeQaDrawer() {
+  if (!qaDrawer || !qaDrawerOpen) return;
+  qaDrawerOpen = false;
+  qaDrawer.hidden = true;
+  qaToggle?.setAttribute("aria-expanded", "false");
+  qaToggle?.focus();
+  showHud();
+}
+
+function toggleQaDrawer() {
+  if (qaDrawerOpen) closeQaDrawer();
+  else openQaDrawer();
+}
+
+qaToggle?.addEventListener("click", toggleQaDrawer);
+qaClose?.addEventListener("click", closeQaDrawer);
+
+qaForm?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const text = qaInput?.value.trim() || "";
+  if (!text) return;
+  const author = qaAuthor?.value.trim() || "Audience";
+  const item = {
+    id: `qa-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    author,
+    text,
+    status: "open",
+    createdAt: Date.now()
+  };
+  upsertQaItem(item);
+  emitQaEvent("qa-submit", item);
+  if (qaInput) qaInput.value = "";
+  if (qaStatus) qaStatus.textContent = "Question sent!";
+});
+
+function connectRemoteStream() {
+  if (!remoteEventsEnabled || typeof EventSource === "undefined" || eventSource) return;
+  try {
+    eventSource = new EventSource(eventsUrl);
+    eventSource.onmessage = (event) => {
+      try {
+        handleIncomingEvent(JSON.parse(event.data));
+      } catch {
+        // Ignore malformed SSE payloads.
+      }
+    };
+  } catch {
+    eventSource = null;
+  }
+}
+
+async function initRemoteBridge() {
+  if (presentation?.eventsUrl) eventsUrl = presentation.eventsUrl;
+  if (presentation?.qaUrl) qaUrl = presentation.qaUrl;
+  if (presentation?.capabilities?.events) remoteEventsEnabled = true;
+  if (presentation?.capabilities?.qa) remoteQaEnabled = true;
+  if (presentation?.capabilities?.remote !== false) {
+    try {
+      const res = await fetch(qaUrl);
+      if (res.ok) {
+        remoteQaEnabled = true;
+        if (presentation?.capabilities?.events !== false) remoteEventsEnabled = true;
+        const data = await res.json();
+        if (Array.isArray(data?.items)) {
+          data.items.forEach((item) => upsertQaItem(item));
+        }
+      }
+    } catch {
+      // Local BroadcastChannel-only mode.
+    }
+  }
+  connectRemoteStream();
+}
 
 async function boot() {
   if (notesRoot) applyNotesScale(restoreNotesScale());
@@ -595,6 +944,7 @@ async function boot() {
       render();
     }
     channel?.postMessage({ tab: tabId, type: "hello" });
+    initRemoteBridge();
     showHud();
   } catch (error) {
     slideRoot.innerHTML = `<p class="loading">Could not load this presentation: ${escapeHtml(error.message)}</p>`;
@@ -621,6 +971,12 @@ function moveOverviewFocus(delta) {
 }
 
 document.addEventListener("keydown", (event) => {
+  if (qaDrawerOpen && event.key === "Escape") {
+    event.preventDefault();
+    event.stopPropagation();
+    closeQaDrawer();
+    return;
+  }
   if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
   if (!presentation?.slides?.length) return;
   if (event.metaKey || event.ctrlKey || event.altKey) return;
@@ -673,6 +1029,12 @@ document.addEventListener("keydown", (event) => {
   } else if (event.key.toLowerCase() === "g" && overviewDialog) {
     event.preventDefault();
     toggleOverview();
+  } else if (event.key.toLowerCase() === "l" && laserToggle) {
+    event.preventDefault();
+    setLaserActive(!laserActive);
+  } else if (event.key.toLowerCase() === "q" && qaToggle) {
+    event.preventDefault();
+    toggleQaDrawer();
   }
 });
 
