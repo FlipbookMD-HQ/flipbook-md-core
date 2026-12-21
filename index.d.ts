@@ -138,6 +138,17 @@ export interface Preset {
 
 export type PresetName = "instagram" | "x" | "linkedin" | "linkedin-square" | "linkedin-landscape" | "youtube" | "tiktok";
 
+export interface ClippedElement {
+  selector: string;
+  text: string;
+  overflowPx: number;
+}
+
+export interface ClippedSlide {
+  slide: number;
+  elements: ClippedElement[];
+}
+
 export interface ExportResult {
   format: "carousel" | "video";
   count: number;
@@ -153,7 +164,7 @@ export interface ExportResult {
   fps?: number;
   transition?: string;
   transitionDuration?: number;
-  clipped?: number[];
+  clipped?: ClippedSlide[];
 }
 
 export interface Configuration {

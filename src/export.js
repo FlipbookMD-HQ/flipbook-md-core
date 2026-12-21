@@ -49,18 +49,30 @@ function embedScriptString(value) {
     .replace(/\u2029/g, "\\u2029");
 }
 
+let cachedInterCss = null;
+
+async function interFontFaceCss() {
+  if (cachedInterCss !== null) return cachedInterCss;
+  const fontUrl = new URL("../public/inter-latin-400.woff2", import.meta.url);
+  const data = await fs.readFile(fontUrl);
+  cachedInterCss = `@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url("data:font/woff2;base64,${data.toString("base64")}") format("woff2")}`;
+  return cachedInterCss;
+}
+
 function exportBaseCss(preset, c) {
   const tall = preset.height >= 1200;
   const px = (value) => Math.round(value * (preset.scale ?? 1));
   const title = px(tall ? 64 : 57);
   const body = px(tall ? 32 : 29);
   const padTop = px(tall ? 94 : 76);
+  const imgMaxHeight = Math.round(preset.height * 0.45);
   return `:host{--slide-bg:${c.bg};--slide-text:${c.text};--slide-muted:${c.muted};--slide-accent:${c.accent};--slide-mint:${c.accent};--slide-heading:${c.text};--slide-line:${c.line};--slide-code:${c.panel};box-sizing:border-box;padding:${padTop}px ${px(86)}px ${px(66)}px;position:relative;background:radial-gradient(ellipse at 90% 0%, color-mix(in srgb, var(--slide-accent) 13%, transparent), transparent 42%), var(--slide-bg);color:var(--slide-text);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 *,*::before,*::after{box-sizing:border-box}
 .top{display:flex;align-items:center;justify-content:space-between;color:var(--slide-muted);font-size:${px(21)}px;letter-spacing:.11em;text-transform:uppercase;font-weight:700;gap:${px(24)}px}
 .brand{color:var(--slide-text)}.brand span{color:var(--slide-accent)}
 .rule{height:2px;background:var(--slide-line);margin:${px(28)}px 0 ${px(40)}px}
-.content{flex:1;min-height:0;overflow:hidden;font-size:${body}px;line-height:1.42;overflow-wrap:anywhere}
+.eyebrow{margin:0 0 ${px(24)}px;color:var(--slide-mint);font-size:${px(18)}px;font-weight:850;letter-spacing:.18em;text-transform:uppercase}
+.content{flex:1;min-height:0;overflow:hidden;font-size:${body}px;line-height:1.42;overflow-wrap:normal}
 .content h1{font-size:${title}px;line-height:1.08;letter-spacing:-.045em;margin:0 0 ${px(34)}px;font-weight:800}
 .content h2{font-size:1.3em;line-height:1.15;margin:0 0 ${px(25)}px;letter-spacing:-.025em}
 .content h3{font-size:1.05em;margin:${px(22)}px 0 ${px(12)}px;color:var(--slide-heading)}
@@ -68,14 +80,13 @@ function exportBaseCss(preset, c) {
 .content ul,.content ol{padding-left:1.2em;margin:0 0 ${px(24)}px}
 .content li{padding-left:.18em;margin:.32em 0}
 .content strong{color:var(--slide-accent)}
-.content a{color:var(--slide-accent);text-decoration:none}
+.content a{color:var(--slide-accent);text-decoration:none;overflow-wrap:anywhere}
 .content blockquote{border-left:5px solid var(--slide-accent);padding:${px(5)}px 0 ${px(5)}px ${px(24)}px;margin:${px(24)}px 0;color:var(--slide-muted)}
-.content code{font-family:"SFMono-Regular",Consolas,monospace;font-size:.78em;background:var(--slide-code);border:1px solid var(--slide-line);border-radius:8px;padding:.1em .28em}
+.content code{font-family:"SFMono-Regular",Consolas,monospace;font-size:.78em;background:var(--slide-code);border:1px solid var(--slide-line);border-radius:8px;padding:.1em .28em;overflow-wrap:anywhere}
 .content pre{background:var(--slide-code);border:1px solid var(--slide-line);border-radius:16px;padding:${px(24)}px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:.72em;line-height:1.45;max-height:100%;overflow:hidden}
-.content pre code{padding:0;border:0;background:transparent;font-size:1em}
 .content table{width:100%;border-collapse:collapse;font-size:.78em}
 .content th,.content td{text-align:left;padding:${px(12)}px;border-bottom:1px solid var(--slide-line)}
-.content img{max-width:100%;max-height:${px(360)}px;object-fit:contain}
+.content img,.content video{max-width:100%;max-height:${imgMaxHeight}px;object-fit:contain}
 .content hr{border:0;border-top:1px solid var(--slide-line);margin:${px(25)}px 0}
 .footer{display:flex;justify-content:space-between;align-items:center;gap:${px(18)}px;color:var(--slide-muted);font-size:${px(19)}px;margin-top:${px(28)}px;padding-top:${px(20)}px;border-top:1px solid var(--slide-line)}
 .counter{color:var(--slide-text);font-variant-numeric:tabular-nums;font-weight:700}`;
@@ -97,8 +108,10 @@ async function documentParts(presentation, slide, index, preset, assetBase) {
   const inner = presentation.chrome
     ? await chromeInner(presentation, slide, index, template, layout, role, density, slideHtml)
     : `<div class="top"><div class="brand">FLIPBOOK <span>MD</span></div><div>${escapeHtml(presentation.title)}</div></div><div class="rule"></div><main class="content" data-template="${template}"${layout}${role}${density}><div class="slide-body">${slideHtml}</div></main><div class="footer"><span>Made with Flipbook MD</span><span class="counter">${String(index + 1).padStart(2, "0")} / ${String(presentation.slides.length).padStart(2, "0")}</span></div>`;
-  const payload = `<style>@layer base{${base}}</style>${themeCss ? `<style>${themeCss}</style>` : ""}${inner}`;
-  const head = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=${width}, initial-scale=1"><style>html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:${colors.bg}}#canvas{box-sizing:border-box!important;width:${width}px!important;height:${height}px!important;display:flex!important;flex-direction:column!important}</style></head>`;
+  const preCodeReset = `.content pre code{padding:0;border:0;border-radius:0;background:transparent;font-size:1em}`;
+  const payload = `<style>@layer base{${base}}${preCodeReset}</style>${themeCss ? `<style>${themeCss}</style>` : ""}${inner}`;
+  const fontFace = await interFontFaceCss();
+  const head = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=${width}, initial-scale=1"><style>${fontFace}html,body{margin:0;width:${width}px;height:${height}px;overflow:hidden;background:${colors.bg}}#canvas{box-sizing:border-box!important;width:${width}px!important;height:${height}px!important;display:flex!important;flex-direction:column!important}</style></head>`;
   return { head, payload };
 }
 
@@ -230,7 +243,8 @@ async function chromeInner(presentation, slide, index, template, layout, role, d
   const counter = number ? counterHtml(presentation.chrome.counter, number, ornament) : "";
   const header = bandHtml(presentation.chrome.header, "header");
   const footer = bandHtml(presentation.chrome.footer, "footer");
-  return `${header}<main class="content" data-template="${template}"${layout}${role}${density}><div class="slide-body">${slideHtml}</div></main>${footer}${counter}`;
+  const eyebrow = `<p class="eyebrow">${escapeHtml(presentation.title)}</p>`;
+  return `${header}<main class="content" data-template="${template}"${layout}${role}${density}>${eyebrow}<div class="slide-body">${slideHtml}</div></main>${footer}${counter}`;
 }
 
 function fileSlug(value, fallback) {
@@ -311,8 +325,20 @@ export async function checkExportDependencies(format = "png") {
 async function launchChromium() {
   let chromium;
   try { ({ chromium } = await import("playwright")); }
-  catch { throw new Error('Slide export needs Playwright. Run "npm install" and then "npx playwright install chromium".'); }
-  return chromium.launch({ headless: true });
+  catch { throw new Error(`Slide export needs Playwright. Run "npm install" and then "${INSTALL.chromium}".`); }
+  try {
+    await fs.access(chromium.executablePath());
+  } catch {
+    throw new Error(`Slide export needs Chromium. Run "${INSTALL.chromium}".`);
+  }
+  try {
+    return await chromium.launch({ headless: true });
+  } catch (error) {
+    if (/executable doesn't exist|ENOENT/i.test(error?.message || "")) {
+      throw new Error(`Slide export needs Chromium. Run "${INSTALL.chromium}".`);
+    }
+    throw error;
+  }
 }
 
 async function captureSlides(presentation, preset, pathFor, { onProgress, signal } = {}) {
@@ -329,11 +355,40 @@ async function captureSlides(presentation, preset, pathFor, { onProgress, signal
       throwIfAborted(signal);
       await page.setContent(await renderExportDocument(presentation, slide, index, preset), { waitUntil: "load" });
       await page.evaluate(() => document.fonts.ready);
-      const overflows = await page.evaluate(() => {
+      const elements = await page.evaluate(() => {
         const content = document.getElementById("canvas").shadowRoot.querySelector(".content");
-        return content.scrollHeight > content.clientHeight + 1 || content.scrollWidth > content.clientWidth + 1;
+        if (!content) return [];
+        const contentRect = content.getBoundingClientRect();
+        const clipRight = contentRect.left + content.clientLeft + content.clientWidth;
+        const clipBottom = contentRect.top + content.clientTop + content.clientHeight;
+        const scope = content.querySelector(".slide-body") ?? content;
+        const nodes = Array.from(scope.querySelectorAll("*"));
+        const raw = [];
+        for (const el of nodes) {
+          const style = getComputedStyle(el);
+          if (style.display === "none" || style.visibility === "hidden") continue;
+          const rect = el.getBoundingClientRect();
+          if (rect.width === 0 && rect.height === 0) continue;
+          const overflowY = rect.bottom - clipBottom;
+          const overflowX = rect.right - clipRight;
+          const overflow = Math.max(overflowY, overflowX);
+          if (overflow > 1) raw.push({ el, overflowPx: Math.round(overflow) });
+        }
+        // Keep the deepest overflowing elements so a wrapper (e.g. <p> around <img> or <ul> around <li>) does not duplicate its child.
+        const overflowingSet = new Set(raw.map((item) => item.el));
+        const leaf = raw.filter(({ el }) => !Array.from(el.querySelectorAll("*")).some((child) => overflowingSet.has(child)));
+        return leaf.map(({ el, overflowPx }) => {
+          const tag = el.tagName.toLowerCase();
+          const id = el.id ? `#${el.id}` : "";
+          const cls = typeof el.className === "string" && el.className.trim()
+            ? `.${el.className.trim().split(/\s+/).slice(0, 2).join(".")}`
+            : "";
+          const rawText = el.getAttribute("alt") || el.textContent || "";
+          const text = rawText.trim().replace(/\s+/g, " ").slice(0, 40);
+          return { selector: `${tag}${id}${cls}`, text, overflowPx };
+        });
       });
-      if (overflows) clipped.push(index + 1);
+      if (elements.length) clipped.push({ slide: index + 1, elements });
       await page.locator("#canvas").screenshot({ path: pathFor(index, slide), animations: "disabled" });
       onProgress?.({ done: index + 1, total });
     }
