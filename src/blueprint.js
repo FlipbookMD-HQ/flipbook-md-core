@@ -8,7 +8,8 @@ const TYPE_NAME = /^[a-z][a-z0-9-]*$/;
 const FILENAME_TYPE = /_([a-zA-Z][a-zA-Z0-9-]*)\.slide\.md$/;
 const TYPE_COMMENT = /<!--\s*type:\s*([^>]*?)\s*-->/gi;
 const DIRECTIVE_COMMENT = /<!--\s*(?:template|type):\s*[^>]*?-->/gi;
-const KINDS = new Set(["heading", "paragraph", "list", "code", "image", "blockquote", "table"]);
+const KINDS = new Set(["heading", "paragraph", "list", "code", "image", "video", "blockquote", "table"]);
+const VIDEO_EXT = /\.(?:mp4|webm)(?:[?#]|$)/i;
 
 export class BlueprintError extends Error {
   constructor(violations) {
@@ -60,7 +61,7 @@ function walkBlocks(tokens, inside) {
     } else if (token.type === "paragraph") {
       const inline = inlineParts(token.tokens);
       if (!inside) {
-        if (inline.textual || !inline.kinds.has("image")) kinds.add("paragraph");
+        if (inline.textual || (!inline.kinds.has("image") && !inline.kinds.has("video"))) kinds.add("paragraph");
         for (const kind of inline.kinds) kinds.add(kind);
       }
       text += inline.text;
@@ -99,7 +100,7 @@ function inlineParts(tokens) {
   let textual = false;
   for (const token of tokens ?? []) {
     if (token.type === "image") {
-      kinds.add("image");
+      kinds.add(VIDEO_EXT.test(String(token.href ?? "")) ? "video" : "image");
       text += token.text ?? "";
       continue;
     }

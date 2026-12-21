@@ -176,6 +176,10 @@ function animateIn(article, delta) {
 
 function renderSlideInto(host, slide, { live = false, animateDelta = 0 } = {}) {
   const shadow = mountSlide(host, { live });
+  shadow.querySelectorAll("video").forEach((video) => {
+    video.pause?.();
+    video.currentTime = 0;
+  });
   const article = shadow.querySelector(".slide-root");
   article.className = slide.className ? `slide-root ${slide.className}` : "slide-root";
   article.setAttribute("data-template", slide.template || "flow");
@@ -186,6 +190,16 @@ function renderSlideInto(host, slide, { live = false, animateDelta = 0 } = {}) {
   const header = presentation.chromeHtml?.header ?? "";
   const footer = presentation.chromeHtml?.footer ?? "";
   article.innerHTML = `${header}<p class="eyebrow">${escapeHtml(presentation.title)}</p><div class="slide-body">${slide.html}</div>${footer}${slide.counterHtml ?? ""}`;
+  const reducedMotion = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+  article.querySelectorAll("video").forEach((video) => {
+    if (!live || reducedMotion) {
+      video.removeAttribute("autoplay");
+      video.pause?.();
+    } else {
+      video.muted = true;
+      video.play?.().catch(() => {});
+    }
+  });
   shadow.querySelectorAll("a").forEach((anchor) => {
     anchor.setAttribute("target", "_blank");
     anchor.setAttribute("rel", "noopener noreferrer");
