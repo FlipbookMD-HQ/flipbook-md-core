@@ -398,7 +398,7 @@ export async function applyBlueprint(deck, options = {}) {
   else if (violations.length) throw new BlueprintError(violations.map((item) => item.message));
   for (const slide of deck.slides) {
     const record = deck.templates?.[slide.template];
-    slide.layout = record?.layout ?? null;
+    slide.layout = slide.layout ?? record?.layout ?? null;
     slide.role = record?.role ?? (slide.template === "cover" ? "cover" : null);
     slide.density = record?.density ?? null;
     slide.showCounter = Boolean(deck.chrome) && (slide.role !== "cover" && slide.template !== "cover" && slide.type !== "cover");

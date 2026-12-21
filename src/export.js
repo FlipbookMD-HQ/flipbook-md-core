@@ -102,12 +102,14 @@ async function documentParts(presentation, slide, index, preset, assetBase) {
   const base = cssForStyleTag(exportBaseCss(preset, colors) + templateAreaCss(".content") + surfaceCss(presentation, ".content", preset));
   const slideHtml = assetBase ? rebase(slide.html) : await inlinePresentationFiles(slide.html, presentation.root);
   const template = escapeHtml(slide.template || "flow");
+  const extraClass = slide.className ? ` ${escapeHtml(slide.className)}` : "";
+  const dataClass = slide.className ? ` data-class="${escapeHtml(slide.className)}"` : "";
   const layout = slide.layout ? ` data-layout="${escapeHtml(slide.layout)}"` : "";
   const role = slide.role ? ` data-role="${escapeHtml(slide.role)}"` : "";
   const density = slide.density ? ` data-density="${escapeHtml(slide.density)}"` : "";
   const inner = presentation.chrome
-    ? await chromeInner(presentation, slide, index, template, layout, role, density, slideHtml)
-    : `<div class="top"><div class="brand">FLIPBOOK <span>MD</span></div><div>${escapeHtml(presentation.title)}</div></div><div class="rule"></div><main class="content" data-template="${template}"${layout}${role}${density}><div class="slide-body">${slideHtml}</div></main><div class="footer"><span>Made with Flipbook MD</span><span class="counter">${String(index + 1).padStart(2, "0")} / ${String(presentation.slides.length).padStart(2, "0")}</span></div>`;
+    ? await chromeInner(presentation, slide, index, template, extraClass, dataClass, layout, role, density, slideHtml)
+    : `<div class="top"><div class="brand">FLIPBOOK <span>MD</span></div><div>${escapeHtml(presentation.title)}</div></div><div class="rule"></div><main class="content${extraClass}" data-template="${template}"${dataClass}${layout}${role}${density}><div class="slide-body">${slideHtml}</div></main><div class="footer"><span>Made with Flipbook MD</span><span class="counter">${String(index + 1).padStart(2, "0")} / ${String(presentation.slides.length).padStart(2, "0")}</span></div>`;
   const preCodeReset = `.content pre code{padding:0;border:0;border-radius:0;background:transparent;font-size:1em}`;
   const payload = `<style>@layer base{${base}}${preCodeReset}</style>${themeCss ? `<style>${themeCss}</style>` : ""}${inner}`;
   const fontFace = await interFontFaceCss();
@@ -237,14 +239,14 @@ async function sampleGrid(deck, shown, labels, preset, canvas) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${style}</style></head><body><div class="samples">${figures.join("")}</div></body></html>`;
 }
 
-async function chromeInner(presentation, slide, index, template, layout, role, density, slideHtml) {
+async function chromeInner(presentation, slide, index, template, extraClass, dataClass, layout, role, density, slideHtml) {
   const ornament = await exportOrnament(presentation.chrome.counter.ornament, presentation.root);
   const number = counterNumbers(presentation.slides)[index];
   const counter = number ? counterHtml(presentation.chrome.counter, number, ornament) : "";
   const header = bandHtml(presentation.chrome.header, "header");
   const footer = bandHtml(presentation.chrome.footer, "footer");
   const eyebrow = `<p class="eyebrow">${escapeHtml(presentation.title)}</p>`;
-  return `${header}<main class="content" data-template="${template}"${layout}${role}${density}>${eyebrow}<div class="slide-body">${slideHtml}</div></main>${footer}${counter}`;
+  return `${header}<main class="content${extraClass}" data-template="${template}"${dataClass}${layout}${role}${density}>${eyebrow}<div class="slide-body">${slideHtml}</div></main>${footer}${counter}`;
 }
 
 function fileSlug(value, fallback) {
