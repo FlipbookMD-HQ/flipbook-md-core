@@ -6,6 +6,7 @@ import path from "node:path";
 import {
   AssetError,
   MAX_ASSET_BYTES,
+  MAX_VIDEO_BYTES,
   assetBaseName,
   assetReferences,
   assetsDir,
@@ -52,7 +53,7 @@ test("checkAsset accepts each image type by its bytes", () => {
 test("checkAsset refuses other types, oversize files and disguised content", () => {
   assert.throws(() => checkAsset("a.bmp", Buffer.from("BM")), code("ASSET_TYPE"));
   assert.throws(() => checkAsset("noext", IMAGES["a.png"]), code("ASSET_TYPE"));
-  assert.throws(() => checkAsset("a.mp4", Buffer.alloc(10)), code("ASSET_TYPE"));
+  assert.throws(() => checkAsset("a.avi", Buffer.alloc(10)), code("ASSET_TYPE"));
   const big = Buffer.concat([IMAGES["a.png"], Buffer.alloc(MAX_ASSET_BYTES)]);
   assert.throws(() => checkAsset("big.png", big), code("ASSET_TOO_LARGE"));
   assert.ok(checkAsset("edge.png", Buffer.concat([IMAGES["a.png"], Buffer.alloc(MAX_ASSET_BYTES - IMAGES["a.png"].length)])));
@@ -62,6 +63,16 @@ test("checkAsset refuses other types, oversize files and disguised content", () 
   assert.throws(() => checkAsset("a.svg", Buffer.from("<html><svg></svg></html>")), code("ASSET_CONTENT_MISMATCH"));
   assert.throws(() => checkAsset("a.svg", Buffer.from([0xff, 0xfe, 0x3c, 0x00])), code("ASSET_CONTENT_MISMATCH"));
   assert.throws(() => checkAsset("empty.png", Buffer.alloc(0)), code("ASSET_CONTENT_MISMATCH"));
+});
+
+test("checkAsset accepts MP4 and WebM up to MAX_VIDEO_BYTES and rejects mismatched bytes", () => {
+  const mp4 = Buffer.concat([Buffer.from([0, 0, 0, 20]), Buffer.from("ftypisom"), Buffer.alloc(8)]);
+  const webm = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0, 0, 0, 0]);
+  assert.deepEqual(checkAsset("clip.mp4", mp4), { ext: ".mp4", mime: "video/mp4" });
+  assert.deepEqual(checkAsset("clip.webm", webm), { ext: ".webm", mime: "video/webm" });
+  assert.ok(MAX_VIDEO_BYTES > MAX_ASSET_BYTES);
+  assert.throws(() => checkAsset("fake.mp4", IMAGES["a.png"]), code("ASSET_CONTENT_MISMATCH"));
+  assert.throws(() => checkAsset("fake.webm", Buffer.from("notwebm")), code("ASSET_CONTENT_MISMATCH"));
 });
 
 test("assetBaseName makes a kebab-case name with a fallback", () => {
