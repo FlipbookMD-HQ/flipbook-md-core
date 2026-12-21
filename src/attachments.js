@@ -3,7 +3,7 @@ import path from "node:path";
 import { assetMime, presentationFileUrl, resolveThemeAsset } from "./theme.js";
 
 const EXTERNAL = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
-const ATTR = /\s(src|href)\s*=\s*("([^"]*)"|'([^']*)')/gi;
+const ATTR = /\s(src|href|poster)\s*=\s*("([^"]*)"|'([^']*)')/gi;
 const FILE_URL = /\/presentation-file\/([^"'\\\s)]+)/g;
 const MAX_INLINE_BYTES = 8 * 1024 * 1024;
 

@@ -22,12 +22,14 @@ marked.setOptions({
 
 const ALLOWED_TAGS = [
   ...sanitizeHtml.defaults.allowedTags,
-  "img", "h1", "h2", "h3", "h4", "pre", "code", "hr", "input", "del"
+  "img", "video", "source", "h1", "h2", "h3", "h4", "pre", "code", "hr", "input", "del"
 ];
 const ALLOWED_ATTRIBUTES = {
   ...sanitizeHtml.defaults.allowedAttributes,
   a: ["href", "name", "target", "rel"],
   img: ["src", "alt", "title", "width", "height"],
+  video: ["src", "poster", "width", "height", "muted", "loop", "playsinline", "autoplay", "controls", "preload"],
+  source: ["src", "type"],
   code: ["class"],
   input: ["type", "checked", "disabled"]
 };
@@ -96,8 +98,26 @@ const CALLOUT_RE = new RegExp(
   "gi"
 );
 
+const VIDEO_SRC = /\.(?:mp4|webm)(?:[?#]|$)/i;
+
+function escapeAttr(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+const videoRenderer = new marked.Renderer();
+const defaultImageRenderer = videoRenderer.image.bind(videoRenderer);
+videoRenderer.image = (token) => {
+  const href = String(token?.href ?? "");
+  if (!VIDEO_SRC.test(href)) return defaultImageRenderer(token);
+  const title = String(token?.title ?? "").trim();
+  const posterMatch = title.match(/^poster\s*=\s*(?:"([^"]*)"|'([^']*)'|(.+))$/i);
+  const poster = posterMatch ? (posterMatch[1] ?? posterMatch[2] ?? posterMatch[3] ?? "").trim() : "";
+  const posterAttr = poster ? ` poster="${escapeAttr(poster)}"` : "";
+  return `<video src="${escapeAttr(href)}"${posterAttr} muted loop playsinline autoplay></video>`;
+};
+
 function renderMarkdown(markdown) {
-  const raw = marked.parse(markdown);
+  const raw = marked.parse(markdown, { renderer: videoRenderer });
   const clean = sanitizeHtml(raw, {
     allowedTags: ALLOWED_TAGS,
     allowedAttributes: ALLOWED_ATTRIBUTES,
