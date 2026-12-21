@@ -130,8 +130,6 @@
     font-size: .9em;
   }
 
-  pre code { padding: 0; background: transparent; }
-
   a { color: var(--slide-accent); }
 
   img { max-width: 100%; max-height: 45vh; object-fit: contain; border-radius: 12px; }
@@ -147,3 +145,5 @@
     h1 { font-size: clamp(2.25rem, 12vw, 3.6rem); }
   }
 }
+
+pre code { padding: 0; border: 0; border-radius: 0; background: transparent; }
