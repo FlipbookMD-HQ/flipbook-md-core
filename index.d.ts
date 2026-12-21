@@ -4,7 +4,7 @@
 export type Align = "start" | "center" | "end";
 export type Canvas = "midnight" | "light" | "paper" | "forest";
 export type TemplateRole = "cover" | "toc" | "topics" | "media" | "quote" | "callout" | "timeline" | "content";
-export type TemplateLayout = "poster" | "list" | "topics" | "media" | "quote" | "callout" | "timeline" | "content";
+export type TemplateLayout = "poster" | "list" | "topics" | "media" | "quote" | "callout" | "timeline" | "content" | "full-bleed" | "two-column";
 export type TemplateDensity = "short" | "medium";
 export type BlockKind = "heading" | "paragraph" | "list" | "image" | "code" | "quote" | "table" | (string & {});
 
@@ -97,6 +97,7 @@ export interface Slide {
   notesHtml: string;
   html: string;
   layout?: TemplateLayout | null;
+  className?: string | null;
   role?: TemplateRole | null;
   density?: TemplateDensity | null;
   showCounter?: boolean;
@@ -486,6 +487,8 @@ export const DEFAULT_TEMPLATE: "flow";
 export const TEMPLATES: Record<"flow" | "cover" | "summary", BuiltInTemplate>;
 export function lookupTemplate(name: string, extra?: TemplateMap): BuiltInTemplate | Placement | null;
 export function resolveSlideTemplate(frontmatterValue: unknown, markdown: string, slideNumber: number, extra?: TemplateMap): { template: string; explicit: boolean; body: string };
+export function resolveSlideClass(frontmatterValue: unknown, markdown: string, slideNumber: number): { className: string | null; body: string };
+export function resolveSlideLayout(frontmatterValue: unknown, markdown: string, slideNumber: number): { layout: TemplateLayout | null; body: string };
 export function flipbookHome(): string;
 export function libraryRoot(): string;
 export function templateLibraryDirs(): string[];

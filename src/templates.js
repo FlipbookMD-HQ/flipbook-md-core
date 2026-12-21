@@ -14,10 +14,13 @@ export const TEMPLATES = {
 };
 
 const TEMPLATE_COMMENT = /<!--\s*template:\s*([^>]*?)\s*-->/gi;
+const CLASS_COMMENT = /<!--\s*class:\s*([^>]*?)\s*-->/gi;
+const LAYOUT_COMMENT = /<!--\s*layout:\s*([^>]*?)\s*-->/gi;
 const TEMPLATE_NAME = /^[a-z][a-z0-9_-]*$/;
+const CLASS_TOKEN = /^[a-zA-Z_-][a-zA-Z0-9_-]*$/;
 const ALIGNS = new Set(["start", "center", "end"]);
 const ROLES = new Set(["cover", "toc", "topics", "media", "quote", "callout", "timeline", "content"]);
-const LAYOUTS = new Set(["poster", "list", "topics", "media", "quote", "callout", "timeline", "content"]);
+const LAYOUTS = new Set(["poster", "list", "topics", "media", "quote", "callout", "timeline", "content", "full-bleed", "two-column"]);
 const DENSITIES = new Set(["short", "medium"]);
 
 export function lookupTemplate(name, extra = {}) {
@@ -42,6 +45,40 @@ export function resolveSlideTemplate(frontmatterValue, markdown, slideNumber, ex
     throw new Error(`Slide ${slideNumber} uses unknown template "${result.name}".`);
   }
   return { template: result.template.name, explicit: true, body };
+}
+
+export function resolveSlideClass(frontmatterValue, markdown, slideNumber) {
+  const tokens = [];
+  const collect = (raw) => {
+    for (const part of String(raw ?? "").trim().split(/\s+/)) {
+      if (!part) continue;
+      if (!CLASS_TOKEN.test(part)) {
+        throw new Error(`Slide ${slideNumber} uses invalid class "${part}".`);
+      }
+      tokens.push(part);
+    }
+  };
+  if (frontmatterValue != null) collect(frontmatterValue);
+  const body = String(markdown ?? "").replace(CLASS_COMMENT, (_, raw) => {
+    collect(raw);
+    return "";
+  });
+  return { className: tokens.length ? tokens.join(" ") : null, body };
+}
+
+export function resolveSlideLayout(frontmatterValue, markdown, slideNumber) {
+  const comments = [];
+  const body = String(markdown ?? "").replace(LAYOUT_COMMENT, (_, raw) => {
+    comments.push(String(raw).trim());
+    return "";
+  });
+  const frontmatter = frontmatterValue == null ? "" : String(frontmatterValue).trim();
+  const raw = (frontmatter || comments[0] || "").toLowerCase();
+  if (!raw) return { layout: null, body };
+  if (!LAYOUTS.has(raw)) {
+    throw new Error(`Slide ${slideNumber} uses unknown layout "${raw}".`);
+  }
+  return { layout: raw, body };
 }
 
 export function flipbookHome() {
@@ -147,7 +184,8 @@ export function deckTemplateCss(hostSelector, templates = {}) {
 
 export async function addSavedTemplate(fields, deckDir = process.cwd()) {
   const placement = parsePlacement(fields.name, fields);
-  const deck = await readDeckTemplates(deckDir);
+  const resolvedDir = await resolveDeckDir(deckDir);
+  const deck = resolvedDir ? await readDeckTemplates(resolvedDir) : null;
   const libraryDir = path.join(flipbookHome(), "templates");
   await fs.mkdir(libraryDir, { recursive: true });
   const libraryFile = path.join(libraryDir, `${placement.name}.yml`);
@@ -155,10 +193,21 @@ export async function addSavedTemplate(fields, deckDir = process.cwd()) {
   let deckFile = null;
   if (deck) {
     deck.map[placement.name] = placementFields(placement);
-    deckFile = path.join(deckDir, "templates.yml");
+    deckFile = path.join(resolvedDir, "templates.yml");
     await fs.writeFile(deckFile, stringifyYaml(deck.map));
   }
   return { libraryFile, deckFile, placement };
+}
+
+async function resolveDeckDir(target) {
+  if (!target) return null;
+  const resolved = path.resolve(target);
+  try {
+    const stat = await fs.stat(resolved);
+    return stat.isFile() ? path.dirname(resolved) : resolved;
+  } catch {
+    return null;
+  }
 }
 
 function lineSpan(start, size) {

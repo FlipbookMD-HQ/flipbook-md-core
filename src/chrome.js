@@ -80,14 +80,14 @@ export function layoutCss(hostSelector) {
   css += `${root}[data-layout] .slide-body{flex:1 1 auto;min-height:0;width:100%;grid-column:auto;grid-row:auto;align-self:stretch;justify-self:stretch}`;
   css += `${root}[data-layout="poster"] .eyebrow{display:none}`;
   css += `${root}[data-layout="poster"] .slide-body{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;height:100%;gap:.6rem}`;
-  css += `${root}[data-layout="poster"] .slide-body img{order:-1;width:min(86%,820px);height:auto;max-height:54%;aspect-ratio:4/5;object-fit:contain;flex:0 1 54%;margin:0}`;
+  css += `${root}[data-layout="poster"] .slide-body img,${root}[data-layout="poster"] .slide-body video{order:-1;width:min(86%,820px);height:auto;max-height:54%;aspect-ratio:4/5;object-fit:contain;flex:0 1 54%;margin:0}`;
   css += `${root}[data-layout="poster"] .slide-body h1{margin:0}`;
   css += `${root}[data-layout="list"] .slide-body ul,${root}[data-layout="list"] .slide-body ol{list-style:none;padding:0;margin:.2em 0 0}`;
   css += `${root}[data-layout="list"] .slide-body li{border-bottom:1px solid var(--slide-line);padding:.55em 0}`;
   css += `${root}[data-density="short"] .slide-body li{font-size:1.05em;margin:.65em 0}`;
   css += `${root}[data-density="medium"] .slide-body li{font-size:.92em;margin:.38em 0}`;
   css += `${root}[data-layout="media"] .slide-body{display:flex;flex-direction:column;height:100%}`;
-  css += `${root}[data-layout="media"] .slide-body img{width:100%;height:34%;max-height:34%;object-fit:contain;flex:0 0 34%;background:color-mix(in srgb, var(--slide-line) 42%, transparent);border-radius:18px}`;
+  css += `${root}[data-layout="media"] .slide-body img,${root}[data-layout="media"] .slide-body video{width:100%;height:34%;max-height:34%;object-fit:contain;flex:0 0 34%;background:color-mix(in srgb, var(--slide-line) 42%, transparent);border-radius:18px}`;
   css += `${root}[data-layout="quote"] .slide-body{display:flex;flex-direction:column;justify-content:center}`;
   css += `${root}[data-layout="quote"] .slide-body blockquote{border:0;background:transparent;padding:0;margin:0;font-size:1.45em;line-height:1.25;color:var(--slide-text)}`;
   css += `${root}[data-layout="quote"] .slide-body blockquote p{color:var(--slide-text)}`;
@@ -99,7 +99,18 @@ export function layoutCss(hostSelector) {
   css += `${root}[data-layout="timeline"] .slide-body li{position:relative;margin:0 0 .85em;padding:0}`;
   css += `${root}[data-layout="timeline"] .slide-body li::before{content:"";position:absolute;left:-1.58em;top:.4em;width:.72em;height:.72em;border-radius:50%;background:var(--slide-accent);box-shadow:0 0 0 4px color-mix(in srgb, var(--slide-accent) 25%, transparent)}`;
   css += `${root}[data-layout="content"] .slide-body{display:flex;flex-direction:column;height:100%}`;
-  css += `${root}[data-layout="content"] .slide-body img{width:100%;height:28%;max-height:28%;object-fit:contain;flex:0 0 28%;border-radius:16px}`;
+  css += `${root}[data-layout="content"] .slide-body img,${root}[data-layout="content"] .slide-body video{width:100%;height:28%;max-height:28%;object-fit:contain;flex:0 0 28%;border-radius:16px}`;
+  css += `${root}[data-layout="topics"] .slide-body ul,${root}[data-layout="topics"] .slide-body ol{list-style:none;padding:0;margin:.4em 0 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8em}`;
+  css += `${root}[data-layout="topics"] .slide-body li{margin:0;padding:.8em 1em;border:1px solid var(--slide-line);border-radius:14px;background:color-mix(in srgb,var(--slide-accent) 8%,transparent)}`;
+  css += `${root}[data-layout="full-bleed"] .slide-body{display:flex;flex-direction:column;justify-content:flex-end;position:relative;height:100%;overflow:hidden;border-radius:18px}`;
+  css += `${root}[data-layout="full-bleed"] .slide-body p:has(> img,> video){position:absolute;inset:0;margin:0;max-width:none;z-index:0}`;
+  css += `${root}[data-layout="full-bleed"] .slide-body img,${root}[data-layout="full-bleed"] .slide-body video{position:absolute;inset:0;width:100%;height:100%;max-height:none;object-fit:cover;border-radius:0;margin:0;z-index:0}`;
+  css += `${root}[data-layout="full-bleed"] .slide-body > :not(img):not(video):not(p:has(> img,> video)){position:relative;z-index:1;padding:0 1.2em;text-shadow:0 2px 12px rgba(0,0,0,.55)}`;
+  css += `${root}[data-layout="two-column"] .slide-body{display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:dense;gap:1.4em;align-items:center;align-content:center}`;
+  css += `${root}[data-layout="two-column"] .slide-body > :not(img):not(video):not(p:has(> img,> video)){grid-column:1}`;
+  css += `${root}[data-layout="two-column"] .slide-body > img,${root}[data-layout="two-column"] .slide-body > video,${root}[data-layout="two-column"] .slide-body > p:has(> img,> video){grid-column:2;grid-row:1 / span 6;justify-self:center;width:100%;margin:0}`;
+  css += `${root}[data-layout="two-column"] .slide-body img,${root}[data-layout="two-column"] .slide-body video{width:100%;max-height:100%;object-fit:contain;border-radius:16px}`;
+  css += `@media (max-aspect-ratio:999/1000){${root}[data-layout="two-column"] .slide-body{grid-template-columns:1fr;align-content:start}${root}[data-layout="two-column"] .slide-body > *{grid-column:auto;grid-row:auto}${root}[data-layout="two-column"] .slide-body img,${root}[data-layout="two-column"] .slide-body video{max-height:42vh}}`;
   return css;
 }
 
@@ -148,16 +159,18 @@ export function exportChromeCss(preset, chrome) {
   const poster = px(720);
   const media = px(340);
   const content = px(280);
-  css += `.content[data-layout="poster"] .slide-body img{height:${poster}px;max-height:${poster}px;flex:0 1 ${poster}px}`;
-  css += `.content[data-layout="media"] .slide-body img{height:${media}px;max-height:${media}px;flex:0 0 ${media}px}`;
-  css += `.content[data-layout="content"] .slide-body img{height:${content}px;max-height:${content}px;flex:0 0 ${content}px}`;
+  css += `.content[data-layout="poster"] .slide-body img,.content[data-layout="poster"] .slide-body video{height:${poster}px;max-height:${poster}px;flex:0 1 ${poster}px}`;
+  css += `.content[data-layout="media"] .slide-body img,.content[data-layout="media"] .slide-body video{height:${media}px;max-height:${media}px;flex:0 0 ${media}px}`;
+  css += `.content[data-layout="content"] .slide-body img,.content[data-layout="content"] .slide-body video{height:${content}px;max-height:${content}px;flex:0 0 ${content}px}`;
+  css += `.content[data-layout="full-bleed"] .slide-body img,.content[data-layout="full-bleed"] .slide-body video{height:100%;max-height:none}`;
   return css;
 }
 
 export function surfaceCss(presentation, hostSelector, preset) {
   const templates = presentation.templates ?? {};
   let css = deckTemplateCss(hostSelector, templates);
-  const laidOut = Object.values(templates).some((template) => template?.layout);
+  const laidOut = Object.values(templates).some((template) => template?.layout)
+    || (presentation.slides ?? []).some((slide) => slide?.layout);
   if (laidOut || presentation.chrome) css += layoutCss(hostSelector);
   if (presentation.chrome) {
     css += chromeCss();

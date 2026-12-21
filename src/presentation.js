@@ -6,7 +6,7 @@ import { marked } from "marked";
 import sanitizeHtml from "sanitize-html";
 import { loadNamedTheme, loadThemeCss } from "./theme.js";
 import { rewriteAttachmentHtml } from "./attachments.js";
-import { loadDeckTemplates, resolveSlideTemplate } from "./templates.js";
+import { loadDeckTemplates, resolveSlideClass, resolveSlideLayout, resolveSlideTemplate } from "./templates.js";
 import { applyBlueprint, pageTypeFromFilename, readPageType } from "./blueprint.js";
 import { mergeChrome, parseChrome } from "./chrome.js";
 import { loadGroup } from "./groups.js";
@@ -122,9 +122,11 @@ async function normalizedSlide(markdown, index, root, fromDir, source, templates
   const parsed = matter(markdown);
   const typed = readPageType(parsed.content, index + 1);
   const resolved = resolveSlideTemplate(parsed.data.template, typed.body, index + 1, templates);
+  const resolvedClass = resolveSlideClass(parsed.data.class, resolved.body, index + 1);
+  const resolvedLayout = resolveSlideLayout(parsed.data.layout, resolvedClass.body, index + 1);
   let extracted;
   try {
-    extracted = extractNotes(resolved.body, parsed.data.notes);
+    extracted = extractNotes(resolvedLayout.body, parsed.data.notes);
   } catch (error) {
     throw new Error(`Slide ${index + 1} (${source}): ${error.message}`);
   }
@@ -135,6 +137,8 @@ async function normalizedSlide(markdown, index, root, fromDir, source, templates
     title: String(parsed.data.title ?? findTitle(content) ?? `Slide ${index + 1}`),
     template: resolved.template,
     templateExplicit: resolved.explicit,
+    className: resolvedClass.className,
+    layout: resolvedLayout.layout,
     type: pageTypeFromFilename(source) ?? typed.type,
     markdown: content,
     notes: extracted.notes,
@@ -305,12 +309,16 @@ export async function renderDraftSlide(presentation, index, draft) {
     throw new ValidationError(`Unknown template "${template}".`, { fields: [{ path: "template", message: "Pick a template this deck knows." }], field: "template" });
   }
   const type = draft.type ? String(draft.type).trim().toLowerCase() : "";
+  const classHook = draft.directives?.class ? String(draft.directives.class).trim() : "";
+  const layoutHook = draft.directives?.layout ? String(draft.directives.layout).trim().toLowerCase() : "";
   const notes = String(draft.notes ?? "").trim();
   const front = draft.title != null ? `---\n${stringifyYaml({ title: String(draft.title) })}---\n` : "";
   const source = [
     front,
     template ? `<!-- template: ${template} -->\n` : "",
     type ? `<!-- type: ${type} -->\n` : "",
+    classHook ? `<!-- class: ${classHook} -->\n` : "",
+    layoutHook ? `<!-- layout: ${layoutHook} -->\n` : "",
     String(draft.markdown ?? ""),
     notes ? `\n\n<!-- notes:\n${notes}\n-->\n` : ""
   ].join("");
@@ -323,7 +331,7 @@ export async function renderDraftSlide(presentation, index, draft) {
   const rules = slide.type ? presentation.blueprint?.types?.[slide.type] : null;
   if (!slide.templateExplicit && rules?.template) slide.template = rules.template;
   const record = presentation.templates?.[slide.template];
-  slide.layout = record?.layout ?? null;
+  slide.layout = slide.layout ?? record?.layout ?? null;
   slide.role = record?.role ?? (slide.template === "cover" ? "cover" : null);
   slide.density = record?.density ?? null;
   slide.showCounter = Boolean(presentation.chrome) && slide.role !== "cover" && slide.template !== "cover" && slide.type !== "cover";
