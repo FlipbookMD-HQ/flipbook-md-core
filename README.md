@@ -237,7 +237,7 @@ const result = await importDeck("./decks", {
 
 Only the package entry is public. Deep imports such as `@flipbook-md/core/src/…` are blocked. Type declarations ship in `index.d.ts`.
 
-The deck file format (slides, `presentation.yml`, `templates.yml`, `blueprint.yml`, groups and themes) is documented in the [Flipbook MD README](https://github.com/FlipbookMD-HQ/flipbook-md#write-a-presentation).
+The deck file format (slides, `presentation.yml`, `templates.yml`, `blueprint.yml`, groups and themes) is documented in the [Flipbook MD README](https://github.com/FlipbookMD-HQ/flipbook-md#write-a-presentation). Note that CSS `text-wrap: pretty` in themes is a browser layout hint, not a strict no-orphan guarantee—short last lines can still occur.
 
 ## Develop
 
