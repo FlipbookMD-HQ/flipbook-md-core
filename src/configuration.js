@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { parse as parseYaml } from "yaml";
+import { validateNamePattern } from "./export.js";
 
 const FORMATS = new Set(["carousel", "video"]);
 const TRANSITIONS = new Set(["none", "fade", "slide"]);
@@ -55,7 +56,8 @@ export async function loadConfiguration(root) {
       fps: defined(exp.fps, parsed.fps),
       output: defined(exp.output, parsed.output),
       transition: defined(exp.transition, parsed.transition),
-      transitionDuration: defined(exp.transition_duration, parsed.transition_duration)
+      transitionDuration: defined(exp.transition_duration, parsed.transition_duration),
+      namePattern: defined(exp.name_pattern, exp.namePattern, parsed.name_pattern, parsed.namePattern)
     },
     presentation: {
       interval: presentation.interval,
@@ -104,5 +106,6 @@ export function resolveExportOptions(config, cli = {}) {
     defined(cli.transitionDuration, config?.export?.transitionDuration),
     "Video transition"
   );
-  return { format, preset, outputDir, duration, fps, transition: transition.type, transitionDuration: transition.duration };
+  const namePattern = validateNamePattern(String(defined(cli.namePattern, config?.export?.namePattern, "{index}-{slug}")));
+  return { format, preset, outputDir, duration, fps, transition: transition.type, transitionDuration: transition.duration, namePattern };
 }

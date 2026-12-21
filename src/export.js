@@ -249,8 +249,22 @@ async function chromeInner(presentation, slide, index, template, extraClass, dat
   return `${header}<main class="content${extraClass}" data-template="${template}"${dataClass}${layout}${role}${density}>${eyebrow}<div class="slide-body">${slideHtml}</div></main>${footer}${counter}`;
 }
 
-function fileSlug(value, fallback) {
-  const slug = String(value || "")
+const NAMED_ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+
+function visibleTitleText(value) {
+  return String(value ?? "")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&(#x?[0-9a-f]+|[a-z]+);/gi, (full, entity) => {
+      const lower = entity.toLowerCase();
+      if (lower.startsWith("#x")) return String.fromCodePoint(parseInt(lower.slice(2), 16) || 32);
+      if (lower.startsWith("#")) return String.fromCodePoint(parseInt(lower.slice(1), 10) || 32);
+      return NAMED_ENTITIES[lower] ?? full;
+    })
+    .trim();
+}
+
+export function fileSlug(value, fallback = "slide") {
+  const slug = visibleTitleText(value)
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -258,6 +272,39 @@ function fileSlug(value, fallback) {
     .replace(/^-|-$/g, "")
     .slice(0, 48);
   return slug || fallback;
+}
+
+const VALID_PLACEHOLDERS = new Set(["index", "slug", "title"]);
+
+export function validateNamePattern(pattern) {
+  if (typeof pattern !== "string" || !pattern.trim()) {
+    throw new Error('Invalid namePattern "". Use {index}, {slug}, or {title} (default "{index}-{slug}").');
+  }
+  if (/[/\\\0]|\.\./.test(pattern)) {
+    throw new Error(`Invalid namePattern "${pattern}": path separators and ".." are not allowed.`);
+  }
+  const stripped = pattern.replace(/\{([a-zA-Z0-9_]+)\}/g, (full, key) => {
+    if (!VALID_PLACEHOLDERS.has(key)) {
+      throw new Error(`Invalid namePattern "${pattern}": unknown placeholder "${full}". Use {index}, {slug}, or {title}.`);
+    }
+    return "";
+  });
+  if (stripped.includes("{") || stripped.includes("}")) {
+    throw new Error(`Invalid namePattern "${pattern}": unclosed or malformed placeholder.`);
+  }
+  return pattern.trim();
+}
+
+function slideFileName(pattern, index, slide) {
+  const idx = String(index + 1).padStart(2, "0");
+  const slug = fileSlug(slide.title, "slide");
+  const title = visibleTitleText(slide.title).replace(/[\\/:*?"<>|\0]+/g, "-").trim() || "slide";
+  const base = pattern
+    .replace(/\{index\}/g, idx)
+    .replace(/\{slug\}/g, slug)
+    .replace(/\{title\}/g, title)
+    .replace(/\.png$/i, "");
+  return `${base || idx}.png`;
 }
 
 function gcd(left, right) {
@@ -436,17 +483,17 @@ function runFfmpeg(args, signal) {
  * `signal` stops Chromium and resolves with `{ cancelled: true, outputDir, files }` (the PNGs
  * written so far stay). `files` lists the written file names.
  */
-export async function exportCarousel(presentation, { preset: presetName = "instagram", outputDir = "dist/carousel", onProgress, signal } = {}) {
+export async function exportCarousel(presentation, { preset: presetName = "instagram", outputDir = "dist/carousel", namePattern = "{index}-{slug}", onProgress, signal } = {}) {
   const preset = PRESETS[presetName];
   if (!preset) throw new Error(`Unknown preset "${presetName}". Choose ${presetList()}.`);
+  const pattern = validateNamePattern(namePattern);
   const absoluteOutput = path.resolve(outputDir);
   await fs.mkdir(absoluteOutput, { recursive: true });
   const files = [];
   let clipped;
   try {
     ({ clipped } = await captureSlides(presentation, preset, (index, slide) => {
-      const slug = fileSlug(slide.title, "slide");
-      const name = `${String(index + 1).padStart(2, "0")}-${slug}.png`;
+      const name = slideFileName(pattern, index, slide);
       files.push(name);
       return path.join(absoluteOutput, name);
     }, { onProgress, signal }));
