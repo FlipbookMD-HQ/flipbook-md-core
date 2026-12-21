@@ -149,7 +149,7 @@ test("image max-height scales with preset height while preserving data-layout ca
   const match = tiktok.match(/\.content img,\.content video\{max-width:100%;max-height:(\d+)px/);
   assert.ok(match);
   assert.ok(Number(match[1]) > 432, `Expected TikTok image cap > 432px, got ${match[1]}px`);
-  assert.ok(tiktok.includes(String.raw`.content[data-layout=\"media\"] .slide-body img{height:408px`));
+  assert.ok(tiktok.includes(String.raw`.content[data-layout=\"media\"] .slide-body img,.content[data-layout=\"media\"] .slide-body video{height:408px`));
 });
 
 test("pre code reset survives unlayered theme code rules in export and slide.css", async () => {

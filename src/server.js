@@ -80,6 +80,7 @@ export async function startServer(source, { host = "127.0.0.1", port = 0, startS
           html: slide.html,
           notesHtml: slide.notesHtml || "",
           type: slide.type,
+          className: slide.className ?? null,
           layout: slide.layout ?? null,
           role: slide.role ?? null,
           density: slide.density ?? null,

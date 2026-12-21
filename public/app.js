@@ -177,7 +177,9 @@ function animateIn(article, delta) {
 function renderSlideInto(host, slide, { live = false, animateDelta = 0 } = {}) {
   const shadow = mountSlide(host, { live });
   const article = shadow.querySelector(".slide-root");
+  article.className = slide.className ? `slide-root ${slide.className}` : "slide-root";
   article.setAttribute("data-template", slide.template || "flow");
+  setData(article, "class", slide.className);
   setData(article, "layout", slide.layout);
   setData(article, "role", slide.role);
   setData(article, "density", slide.density);
