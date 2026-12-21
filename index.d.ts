@@ -177,11 +177,13 @@ export interface Configuration {
     output?: unknown;
     transition?: unknown;
     transitionDuration?: unknown;
+    namePattern?: unknown;
   };
   presentation: {
     interval?: unknown;
     transition?: unknown;
     transitionDuration?: unknown;
+    namePattern?: unknown;
   };
 }
 
@@ -193,6 +195,7 @@ export interface ExportOptions {
   fps: number;
   transition: Transition["type"];
   transitionDuration: number;
+  namePattern: string;
 }
 
 export interface Measured {
@@ -340,6 +343,7 @@ export function resolveExportOptions(config: Configuration, cli?: Partial<{
   fps: number | string;
   transition: string;
   transitionDuration: number | string;
+  namePattern: string;
 }>): ExportOptions;
 
 // export
@@ -350,7 +354,7 @@ export function renderSlideDocument(
   options?: { draft?: SlideDraft | null; assetBase?: string | null; preset?: PresetName }
 ): Promise<string>;
 export function renderExportDocument(presentation: Presentation, slide: Slide, index: number, preset: Preset): Promise<string>;
-type CarouselOptions = { preset?: string; outputDir?: string; onProgress?: ExportHooks["onProgress"] };
+type CarouselOptions = { preset?: string; outputDir?: string; namePattern?: string; onProgress?: ExportHooks["onProgress"] };
 type VideoOptions = {
   preset?: string;
   outputDir?: string;
@@ -392,6 +396,8 @@ export function renderSampleDocument(options?: {
   group?: unknown;
 }): Promise<string>;
 export function checkExportDependencies(format?: "png" | "carousel" | "video"): Promise<ExportDependencies>;
+export function fileSlug(value: string, fallback?: string): string;
+export function validateNamePattern(pattern: string): string;
 
 // groups
 export function loadGroup(name: string): Promise<Group>;
