@@ -56,14 +56,14 @@ test("exportCarousel strips HTML in default slug and keeps stable names with nam
 
   const defaultOut = path.join(dir, "default");
   const defRes = await exportCarousel(deck, { outputDir: defaultOut });
-  assert.deepEqual(defRes.files, ["01-re-criar.png", "02-second.png", "README.txt"]);
+  assert.deepEqual(defRes.files, ["01-re-criar.png", "02-second.png", "layout.json", "README.txt"]);
 
   const indexOut = path.join(dir, "indexed");
   const idxRes1 = await exportCarousel(deck, { outputDir: indexOut, namePattern: "{index}" });
-  assert.deepEqual(idxRes1.files, ["01.png", "02.png", "README.txt"]);
+  assert.deepEqual(idxRes1.files, ["01.png", "02.png", "layout.json", "README.txt"]);
 
   await fs.writeFile(slideFile, "# Renamed First\n\nOne.\n\n---\n\n# Renamed Second\n\nTwo.\n");
   const renamedDeck = await discoverPresentation(slideFile);
   const idxRes2 = await exportCarousel(renamedDeck, { outputDir: indexOut, namePattern: "{index}" });
-  assert.deepEqual(idxRes2.files, ["01.png", "02.png", "README.txt"]);
+  assert.deepEqual(idxRes2.files, ["01.png", "02.png", "layout.json", "README.txt"]);
 });

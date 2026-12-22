@@ -150,6 +150,17 @@ export interface ClippedSlide {
   elements: ClippedElement[];
 }
 
+export interface MediaRect {
+  slide: number;
+  kind: "img" | "video" | string;
+  src: string;
+  alt: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface ExportResult {
   format: "carousel" | "video";
   count: number;
@@ -166,6 +177,7 @@ export interface ExportResult {
   transition?: string;
   transitionDuration?: number;
   clipped?: ClippedSlide[];
+  layout?: MediaRect[];
 }
 
 export interface Configuration {
