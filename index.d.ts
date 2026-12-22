@@ -166,6 +166,7 @@ export interface MediaRect {
   y: number;
   width: number;
   height: number;
+  borderRadius?: number;
 }
 
 export interface ExportResult {
@@ -183,6 +184,7 @@ export interface ExportResult {
   fps?: number;
   transition?: string;
   transitionDuration?: number;
+  audio?: boolean;
   clipped?: ClippedSlide[];
   layout?: MediaRect[];
 }
@@ -197,12 +199,14 @@ export interface Configuration {
     transition?: unknown;
     transitionDuration?: unknown;
     namePattern?: unknown;
+    audio?: unknown;
   };
   presentation: {
     interval?: unknown;
     transition?: unknown;
     transitionDuration?: unknown;
     namePattern?: unknown;
+    audio?: unknown;
   };
 }
 
@@ -215,6 +219,7 @@ export interface ExportOptions {
   transition: Transition["type"];
   transitionDuration: number;
   namePattern: string;
+  audio: boolean;
 }
 
 export interface Measured {
@@ -381,6 +386,7 @@ type VideoOptions = {
   fps?: number;
   transition?: string;
   transitionDuration?: number;
+  audio?: boolean;
   onProgress?: ExportHooks["onProgress"];
 };
 /** Without a `signal` the export can't be cancelled, so it always returns an ExportResult. */

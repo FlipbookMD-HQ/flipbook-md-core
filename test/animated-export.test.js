@@ -96,4 +96,95 @@ test("exportVideo animates MP4 clips at measured slot, respects clip duration, a
   const bytesA = await fs.readFile(frameA);
   const bytesB = await fs.readFile(frameB);
   assert.notEqual(Buffer.compare(bytesA, bytesB), 0, "Expected animated video frames to differ over time");
+  assert.equal(res.audio, false);
+});
+
+test("exportVideo with audio: true muxes clip audio across slides and mixes multiple clips on the same slide", { skip: !(hasChromium && hasFfmpeg) && "Chromium or ffmpeg not installed" }, async () => {
+  const dir = await tempDir();
+  await fs.mkdir(path.join(dir, "assets"));
+  const clipA = path.join(dir, "assets/a.mp4");
+  const clipB = path.join(dir, "assets/b.mp4");
+  await execFileAsync("ffmpeg", [
+    "-y", "-f", "lavfi", "-i", "color=c=red:s=160x120:d=1.5:r=10",
+    "-f", "lavfi", "-i", "sine=frequency=440:duration=1.5",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", clipA
+  ]);
+  await execFileAsync("ffmpeg", [
+    "-y", "-f", "lavfi", "-i", "color=c=green:s=160x120:d=1.5:r=10",
+    "-f", "lavfi", "-i", "sine=frequency=880:duration=1.5",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", clipB
+  ]);
+
+  await fs.writeFile(
+    path.join(dir, "talk.slide.md"),
+    "# Two Clips\n\n![a](assets/a.mp4)\n\n![b](assets/b.mp4)\n\n---\n\n# Silent Slide\n\nNo clip here.\n"
+  );
+  const deck = await discoverPresentation(path.join(dir, "talk.slide.md"));
+
+  const outConcat = path.join(dir, "out/concat.mp4");
+  const resConcat = await exportVideo(deck, { preset: "x", duration: 3, fps: 10, audio: true, outputDir: outConcat });
+  assert.equal(resConcat.audio, true);
+  const { stdout: probeConcatJson } = await execFileAsync("ffprobe", [
+    "-v", "error", "-show_streams", "-show_format", "-of", "json", outConcat
+  ]);
+  const probeConcat = JSON.parse(probeConcatJson);
+  const audioConcat = probeConcat.streams.find((s) => s.codec_type === "audio");
+  assert.ok(audioConcat, "Expected audio stream when audio: true");
+  assert.equal(audioConcat.codec_name, "aac");
+  assert.ok(Number(probeConcat.format.duration) >= 2.8, `Expected >= 2.8s duration, got ${probeConcat.format.duration}`);
+
+  const outFade = path.join(dir, "out/fade.mp4");
+  const resFade = await exportVideo(deck, { preset: "x", duration: 3, fps: 10, transition: "fade", transitionDuration: 0.3, audio: true, outputDir: outFade });
+  assert.equal(resFade.audio, true);
+  const { stdout: probeFadeJson } = await execFileAsync("ffprobe", [
+    "-v", "error", "-show_streams", "-show_format", "-of", "json", outFade
+  ]);
+  const probeFade = JSON.parse(probeFadeJson);
+  const audioFade = probeFade.streams.find((s) => s.codec_type === "audio");
+  assert.ok(audioFade, "Expected audio stream with fade transition when audio: true");
+  assert.equal(audioFade.codec_name, "aac");
+});
+
+test("exportVideo masks overlay corners using computed border-radius and leaves PNG-only decks silent", { skip: !(hasChromium && hasFfmpeg) && "Chromium or ffmpeg not installed" }, async () => {
+  const dir = await tempDir();
+  await fs.mkdir(path.join(dir, "assets"));
+  const redClip = path.join(dir, "assets/red.mp4");
+  await execFileAsync("ffmpeg", [
+    "-y", "-f", "lavfi", "-i", "color=c=red:s=240x180:d=1:r=10",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", redClip
+  ]);
+  await fs.writeFile(path.join(dir, "presentation.css"), ".content video { border-radius: 40px; }\n");
+  await fs.writeFile(path.join(dir, "talk.slide.md"), "# Rounded\n\n![red](assets/red.mp4)\n");
+
+  const deck = await discoverPresentation(path.join(dir, "talk.slide.md"));
+  const outFile = path.join(dir, "out/rounded.mp4");
+  const res = await exportVideo(deck, { preset: "x", duration: 1, fps: 10, outputDir: outFile });
+  assert.equal(res.layout.length, 1);
+  assert.equal(res.layout[0].borderRadius, 40);
+
+  const { x, y, width, height } = res.layout[0];
+  const { stdout: rawRgb } = await execFileAsync("ffmpeg", [
+    "-v", "error", "-i", outFile, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"
+  ], { encoding: "buffer", maxBuffer: 10 * 1024 * 1024 });
+
+  const pixelAt = (px, py) => {
+    const off = (py * 1080 + px) * 3;
+    return [rawRgb[off], rawRgb[off + 1], rawRgb[off + 2]];
+  };
+  const [cr, cg, cb] = pixelAt(x + 1, y + 1);
+  const [mr, mg, mb] = pixelAt(x + Math.floor(width / 2), y + Math.floor(height / 2));
+  assert.ok(mr > 180 && mg < 80 && mb < 80, `Expected red center pixel, got rgb(${mr},${mg},${mb})`);
+  assert.ok(cr < 80 && cb < 80, `Expected dark slide background at masked corner, got rgb(${cr},${cg},${cb})`);
+
+  // PNG-only deck with audio: true remains unchanged (no audio stream)
+  await fs.writeFile(path.join(dir, "assets/a.png"), PNG_1X1);
+  await fs.writeFile(path.join(dir, "static.slide.md"), "# Static\n\n![a](assets/a.png)\n");
+  const staticDeck = await discoverPresentation(path.join(dir, "static.slide.md"));
+  const staticOut = path.join(dir, "out/static.mp4");
+  await exportVideo(staticDeck, { preset: "x", duration: 1, fps: 10, audio: true, outputDir: staticOut });
+  const { stdout: staticProbeJson } = await execFileAsync("ffprobe", [
+    "-v", "error", "-show_streams", "-of", "json", staticOut
+  ]);
+  const staticProbe = JSON.parse(staticProbeJson);
+  assert.equal(staticProbe.streams.some((s) => s.codec_type === "audio"), false);
 });

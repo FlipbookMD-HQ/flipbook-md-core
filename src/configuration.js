@@ -57,7 +57,8 @@ export async function loadConfiguration(root) {
       output: defined(exp.output, parsed.output),
       transition: defined(exp.transition, parsed.transition),
       transitionDuration: defined(exp.transition_duration, parsed.transition_duration),
-      namePattern: defined(exp.name_pattern, exp.namePattern, parsed.name_pattern, parsed.namePattern)
+      namePattern: defined(exp.name_pattern, exp.namePattern, parsed.name_pattern, parsed.namePattern),
+      audio: defined(exp.audio, parsed.audio)
     },
     presentation: {
       interval: presentation.interval,
@@ -107,5 +108,6 @@ export function resolveExportOptions(config, cli = {}) {
     "Video transition"
   );
   const namePattern = validateNamePattern(String(defined(cli.namePattern, config?.export?.namePattern, "{index}-{slug}")));
-  return { format, preset, outputDir, duration, fps, transition: transition.type, transitionDuration: transition.duration, namePattern };
+  const audio = Boolean(defined(cli.audio, config?.export?.audio, false));
+  return { format, preset, outputDir, duration, fps, transition: transition.type, transitionDuration: transition.duration, namePattern, audio };
 }

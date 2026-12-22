@@ -30,7 +30,8 @@ test("reads export and playback settings from configuration.yml", async () => fi
     fps: 12,
     transition: "none",
     transitionDuration: 0.4,
-    namePattern: "{index}-{slug}"
+    namePattern: "{index}-{slug}",
+    audio: false
   });
 }));
 
