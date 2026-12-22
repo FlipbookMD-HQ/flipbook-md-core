@@ -248,3 +248,152 @@ test("enforces max_items and require", async () => fixture(async dir => {
     await assert.rejects(() => loadDirectoryProject(dir), /blueprint\.yml type "point" has an invalid (max_items|require)/);
   }
 }));
+
+test("supports like: <type> rule inheritance without inheriting cover role/CSS when template differs", async () => fixture(async dir => {
+  const blueprint = `pages:
+  - type: cover
+  - type: content
+  - type: closing
+types:
+  cover:
+    template: cover
+    max_chars: 100
+    max_items: 2
+    require: [heading]
+    allow: [heading, paragraph]
+    forbid: [code]
+  content:
+    allow: [heading, paragraph, list]
+  closing:
+    like: cover
+    template: summary
+`;
+  await writeDeck(dir, {
+    "slides/01_cover.slide.md": "# Title\n\nSubtitle.\n",
+    "slides/02_content.slide.md": "# Body\n\n- point\n",
+    "slides/03_closing.slide.md": "<!-- class: closing-card -->\n# Thanks\n\nSee you soon.\n"
+  }, blueprint);
+
+  const deck = await loadDirectoryProject(dir);
+  assert.equal(deck.slides.length, 3);
+  assert.equal(deck.slides[0].template, "cover");
+  assert.equal(deck.slides[0].role, "cover");
+  assert.equal(deck.slides[2].type, "closing");
+  assert.equal(deck.slides[2].template, "summary");
+  assert.equal(deck.slides[2].role, null);
+  assert.equal(deck.slides[2].className, "closing-card");
+  assert.equal(deck.blueprint.types.closing.like, "cover");
+  assert.equal(deck.blueprint.types.closing.max_chars, 100);
+  assert.equal(deck.blueprint.types.closing.max_items, 2);
+  assert.deepEqual(deck.blueprint.types.closing.require, ["heading"]);
+  assert.deepEqual(deck.blueprint.types.closing.allow, ["heading", "paragraph"]);
+  assert.deepEqual(deck.blueprint.types.closing.forbid, ["code"]);
+
+  const { renderSlideDocument } = await import("../src/export.js");
+  const coverDoc = await renderSlideDocument(deck, 0);
+  const closingDoc = await renderSlideDocument(deck, 2);
+  assert.match(coverDoc, /data-template="cover"/);
+  assert.match(coverDoc, /data-role="cover"/);
+  assert.match(closingDoc, /data-template="summary"/);
+  assert.match(closingDoc, /data-class="closing-card"/);
+  assert.match(closingDoc, /<main class="content[^"]*" data-template="summary"/);
+  assert.doesNotMatch(closingDoc, /<main class="content[^"]*" data-template="cover"/);
+  assert.doesNotMatch(closingDoc, /data-role="cover"/);
+
+  // Inherited rules are enforced on the closing slide
+  await writeDeck(dir, {
+    "slides/01_cover.slide.md": "# Title\n\nSubtitle.\n",
+    "slides/02_content.slide.md": "# Body\n\n- point\n",
+    "slides/03_closing.slide.md": `# Thanks\n\n${"a".repeat(101)}\n`
+  }, blueprint);
+  await assert.rejects(() => loadDirectoryProject(dir), /maximum is 100/);
+
+  await writeDeck(dir, {
+    "slides/01_cover.slide.md": "# Title\n\nSubtitle.\n",
+    "slides/02_content.slide.md": "# Body\n\n- point\n",
+    "slides/03_closing.slide.md": "Just a paragraph.\n"
+  }, blueprint);
+  await assert.rejects(() => loadDirectoryProject(dir), /heading is required/);
+
+  // Child overrides inherited rule and inherits template when omitted
+  const overrideBlueprint = `pages:
+  - type: cover
+  - type: closing
+types:
+  cover:
+    template: cover
+    max_chars: 100
+    allow: [heading, paragraph]
+  closing:
+    like: cover
+    max_chars: 120
+`;
+  await writeDeck(dir, {
+    "slides/01_cover.slide.md": "# Title\n",
+    "slides/02_closing.slide.md": `# Thanks\n\n${"a".repeat(105)}\n`
+  }, overrideBlueprint);
+  const inheritedTemplateDeck = await loadDirectoryProject(dir);
+  assert.equal(inheritedTemplateDeck.slides[1].template, "cover");
+  assert.equal(inheritedTemplateDeck.slides[1].role, "cover");
+}));
+
+test("detects cyclic, unknown, and invalid like references in blueprint.yml", async () => fixture(async dir => {
+  await fs.writeFile(path.join(dir, "blueprint.yml"), `pages:
+  - type: a
+types:
+  a:
+    like: b
+  b:
+    like: a
+`);
+  await assert.rejects(() => loadBlueprint(dir), /cyclic "like" reference \(a -> b -> a\)/);
+
+  await fs.writeFile(path.join(dir, "blueprint.yml"), `pages:
+  - type: a
+types:
+  a:
+    like: a
+`);
+  await assert.rejects(() => loadBlueprint(dir), /cyclic "like" reference \(a -> a\)/);
+
+  await fs.writeFile(path.join(dir, "blueprint.yml"), `pages:
+  - type: closing
+types:
+  closing:
+    like: missing
+`);
+  await assert.rejects(() => loadBlueprint(dir), /unknown like type "missing"/);
+
+  await fs.writeFile(path.join(dir, "blueprint.yml"), `pages:
+  - type: closing
+types:
+  closing:
+    like: 123
+`);
+  await assert.rejects(() => loadBlueprint(dir), /invalid like/);
+}));
+
+test("keeps cover ... cover blueprint sequence valid", async () => fixture(async dir => {
+  const blueprint = `pages:
+  - type: cover
+  - type: content
+  - type: cover
+types:
+  cover:
+    template: cover
+    allow: [heading, paragraph]
+  content:
+    allow: [heading, paragraph, list]
+`;
+  await writeDeck(dir, {
+    "slides/01_cover.slide.md": "# Opening\n\nWelcome.\n",
+    "slides/02_content.slide.md": "# Middle\n\n- point\n",
+    "slides/03_cover.slide.md": "# Closing\n\nThanks.\n"
+  }, blueprint);
+  const deck = await loadDirectoryProject(dir);
+  assert.equal(deck.slides.length, 3);
+  assert.equal(deck.slides[0].template, "cover");
+  assert.equal(deck.slides[0].role, "cover");
+  assert.equal(deck.slides[2].template, "cover");
+  assert.equal(deck.slides[2].role, "cover");
+}));
