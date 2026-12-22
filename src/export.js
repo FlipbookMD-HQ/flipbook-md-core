@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { cssForStyleTag, inlineThemeAssets, sampleThemeCss, scopeThemeCss } from "./theme.js";
+import { cssForStyleTag, inlineThemeAssets, resolveThemeAsset, sampleThemeCss, scopeThemeCss } from "./theme.js";
 import { inlinePresentationFiles } from "./attachments.js";
 import { libraryRoot, templateAreaCss } from "./templates.js";
 import { bandHtml, counterHtml, counterNumbers, exportOrnament, parseChrome, surfaceCss } from "./chrome.js";
@@ -394,6 +394,7 @@ async function captureSlides(presentation, preset, pathFor, { onProgress, signal
   throwIfAborted(signal);
   const browser = await launchChromium();
   const clipped = [];
+  const layout = [];
   // Closing the browser interrupts a capture in flight.
   const stop = () => browser.close().catch(() => {});
   signal?.addEventListener("abort", stop, { once: true });
@@ -402,11 +403,28 @@ async function captureSlides(presentation, preset, pathFor, { onProgress, signal
     const page = await browser.newPage({ viewport: { width: preset.width, height: preset.height }, deviceScaleFactor: 1 });
     for (const [index, slide] of presentation.slides.entries()) {
       throwIfAborted(signal);
+      const rawSrcs = extractMediaSrcs(slide.html);
       await page.setContent(await renderExportDocument(presentation, slide, index, preset), { waitUntil: "load" });
       await page.evaluate(() => document.fonts.ready);
-      const elements = await page.evaluate(() => {
-        const content = document.getElementById("canvas").shadowRoot.querySelector(".content");
-        if (!content) return [];
+      const { elements, media } = await page.evaluate(() => {
+        const shadow = document.getElementById("canvas").shadowRoot;
+        const canvasRect = document.getElementById("canvas").getBoundingClientRect();
+        const content = shadow.querySelector(".content");
+        if (!content) return { elements: [], media: [] };
+        const media = Array.from(content.querySelectorAll("img, video"))
+          .map((el) => {
+            const rect = el.getBoundingClientRect();
+            return {
+              kind: el.tagName.toLowerCase(),
+              src: el.getAttribute("src") || "",
+              alt: el.getAttribute("alt") || "",
+              x: Math.round(rect.left - canvasRect.left),
+              y: Math.round(rect.top - canvasRect.top),
+              width: Math.round(rect.width),
+              height: Math.round(rect.height)
+            };
+          })
+          .filter((item) => item.width > 0 && item.height > 0);
         const contentRect = content.getBoundingClientRect();
         const clipRight = contentRect.left + content.clientLeft + content.clientWidth;
         const clipBottom = contentRect.top + content.clientTop + content.clientHeight;
@@ -426,7 +444,7 @@ async function captureSlides(presentation, preset, pathFor, { onProgress, signal
         // Keep the deepest overflowing elements so a wrapper (e.g. <p> around <img> or <ul> around <li>) does not duplicate its child.
         const overflowingSet = new Set(raw.map((item) => item.el));
         const leaf = raw.filter(({ el }) => !Array.from(el.querySelectorAll("*")).some((child) => overflowingSet.has(child)));
-        return leaf.map(({ el, overflowPx }) => {
+        const elements = leaf.map(({ el, overflowPx }) => {
           const tag = el.tagName.toLowerCase();
           const id = el.id ? `#${el.id}` : "";
           const cls = typeof el.className === "string" && el.className.trim()
@@ -436,8 +454,22 @@ async function captureSlides(presentation, preset, pathFor, { onProgress, signal
           const text = rawText.trim().replace(/\s+/g, " ").slice(0, 40);
           return { selector: `${tag}${id}${cls}`, text, overflowPx };
         });
+        return { elements, media };
       });
       if (elements.length) clipped.push({ slide: index + 1, elements });
+      for (const [mIdx, item] of media.entries()) {
+        const original = rawSrcs[mIdx] ?? item.src;
+        layout.push({
+          slide: index + 1,
+          kind: item.kind,
+          src: stripFilePrefix(original),
+          alt: item.alt,
+          x: item.x,
+          y: item.y,
+          width: item.width,
+          height: item.height
+        });
+      }
       await page.locator("#canvas").screenshot({ path: pathFor(index, slide), animations: "disabled" });
       onProgress?.({ done: index + 1, total });
     }
@@ -448,7 +480,24 @@ async function captureSlides(presentation, preset, pathFor, { onProgress, signal
     signal?.removeEventListener("abort", stop);
     await browser.close().catch(() => {});
   }
-  return { clipped };
+  return { clipped, layout };
+}
+
+function extractMediaSrcs(html) {
+  const srcs = [];
+  for (const match of String(html ?? "").matchAll(/<(?:img|video)\b[^>]*\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
+    srcs.push(match[1] ?? match[2] ?? "");
+  }
+  return srcs;
+}
+
+function stripFilePrefix(src) {
+  if (!String(src).startsWith("/presentation-file/")) return src;
+  try {
+    return decodeURIComponent(src.slice("/presentation-file/".length).split(/[?#]/)[0]);
+  } catch {
+    return src.slice("/presentation-file/".length);
+  }
 }
 
 function runFfmpeg(args, signal) {
@@ -491,8 +540,9 @@ export async function exportCarousel(presentation, { preset: presetName = "insta
   await fs.mkdir(absoluteOutput, { recursive: true });
   const files = [];
   let clipped;
+  let layout;
   try {
-    ({ clipped } = await captureSlides(presentation, preset, (index, slide) => {
+    ({ clipped, layout } = await captureSlides(presentation, preset, (index, slide) => {
       const name = slideFileName(pattern, index, slide);
       files.push(name);
       return path.join(absoluteOutput, name);
@@ -501,9 +551,10 @@ export async function exportCarousel(presentation, { preset: presetName = "insta
     if (error instanceof ExportCancelled) return { cancelled: true, outputDir: absoluteOutput, files: await existing(absoluteOutput, files) };
     throw error;
   }
-  files.push("README.txt");
+  files.push("layout.json", "README.txt");
+  await fs.writeFile(path.join(absoluteOutput, "layout.json"), JSON.stringify(layout, null, 2) + "\n");
   await fs.writeFile(path.join(absoluteOutput, "README.txt"), `Exported by Flipbook MD\nPresentation: ${presentation.title}\nPreset: ${preset.label}\nDimensions: ${preset.width}x${preset.height}\nSlides: ${presentation.slides.length}\n\nUpload the PNG files in numeric order as a multi-image post. Check the platform's current image limits and cropping rules before publishing.\n`);
-  return { count: presentation.slides.length, preset: preset.label, width: preset.width, height: preset.height, outputDir: absoluteOutput, files, clipped };
+  return { count: presentation.slides.length, preset: preset.label, width: preset.width, height: preset.height, outputDir: absoluteOutput, files, clipped, layout };
 }
 
 const XFADE = { fade: "fade", slide: "slideleft" };
@@ -570,12 +621,109 @@ export async function exportVideo(presentation, { preset: presetName = "instagra
     : path.join(requested, `${fileSlug(presentation.title, "flipbook")}.mp4`);
   await fs.mkdir(path.dirname(outputFile), { recursive: true });
 
+const ANIMATED_EXT = /\.(?:gif|mp4|webm)$/i;
+
+function probeDuration(file) {
+  return new Promise((resolve) => {
+    const child = spawn("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file], { stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    child.stdout.on("data", (chunk) => { out += chunk.toString(); });
+    child.on("error", () => resolve(0));
+    child.on("close", (code) => {
+      if (code !== 0) return resolve(0);
+      const val = Number(out.trim());
+      resolve(Number.isFinite(val) && val > 0 ? val : 0);
+    });
+  });
+}
+
+async function resolveAnimatedMedia(presentation, layout) {
+  const bySlide = new Map();
+  let anyAnimated = false;
+  for (const item of layout) {
+    if (!ANIMATED_EXT.test(item.src)) continue;
+    const file = await resolveThemeAsset(presentation.root, item.src);
+    if (!file) continue;
+    anyAnimated = true;
+    const isGif = /\.gif$/i.test(file);
+    const clipDuration = isGif ? 0 : await probeDuration(file);
+    const list = bySlide.get(item.slide) ?? [];
+    list.push({ ...item, file, isGif, clipDuration });
+    bySlide.set(item.slide, list);
+  }
+  return { anyAnimated, bySlide };
+}
+
+async function encodeAnimatedVideo({ framesDir, count, seconds, rate, xfade, fadeSeconds, outputFile, bySlide, signal }) {
+  const baseSlice = seconds / count;
+  const durations = [];
+  for (let i = 1; i <= count; i += 1) {
+    const clips = bySlide.get(i) ?? [];
+    const maxClip = clips.reduce((max, c) => Math.max(max, c.clipDuration), 0);
+    durations.push(Math.max(baseSlice, maxClip));
+  }
+  const totalSeconds = durations.reduce((sum, d) => sum + d, 0);
+  const segFiles = [];
+  for (let i = 0; i < count; i += 1) {
+    throwIfAborted(signal);
+    const segFile = path.join(framesDir, `seg-${i + 1}.mp4`);
+    segFiles.push(segFile);
+    const dur = durations[i];
+    const framePng = path.join(framesDir, `${i + 1}.png`);
+    const clips = bySlide.get(i + 1) ?? [];
+    if (!clips.length) {
+      await runFfmpeg(["-y", "-loop", "1", "-framerate", String(rate), "-t", dur.toFixed(6), "-i", framePng, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", String(rate), "-an", segFile], signal);
+    } else {
+      const inputs = ["-loop", "1", "-framerate", String(rate), "-t", dur.toFixed(6), "-i", framePng];
+      const filters = [];
+      let prev = "0:v";
+      for (let k = 0; k < clips.length; k += 1) {
+        const clip = clips[k];
+        if (clip.isGif) inputs.push("-ignore_loop", "0", "-i", clip.file);
+        else inputs.push("-i", clip.file);
+        const idx = k + 1;
+        filters.push(`[${idx}:v]scale=${clip.width}:${clip.height}[m${idx}]`);
+        filters.push(`[${prev}][m${idx}]overlay=${clip.x}:${clip.y}:eof_action=pass[v${idx}]`);
+        prev = `v${idx}`;
+      }
+      await runFfmpeg(["-y", ...inputs, "-filter_complex", filters.join(";"), "-map", `[${prev}]`, "-t", dur.toFixed(6), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", String(rate), "-an", segFile], signal);
+    }
+  }
+  if (!xfade || count < 2) {
+    const concatList = path.join(framesDir, "concat.txt");
+    await fs.writeFile(concatList, segFiles.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n"));
+    await runFfmpeg(["-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", "-an", outputFile], signal);
+  } else {
+    const inputs = segFiles.flatMap((f) => ["-i", f]);
+    const chain = [];
+    let last = "0:v";
+    let elapsed = durations[0];
+    for (let i = 1; i < count; i += 1) {
+      const offset = Math.max(0, elapsed - i * fadeSeconds);
+      chain.push(`[${last}][${i}:v]xfade=transition=${xfade}:duration=${fadeSeconds}:offset=${offset.toFixed(6)}[xf${i}]`);
+      last = `xf${i}`;
+      elapsed += durations[i];
+    }
+    const finalDur = Math.max(0.1, elapsed - (count - 1) * fadeSeconds);
+    await runFfmpeg(["-y", ...inputs, "-filter_complex", chain.join(";"), "-map", `[${last}]`, "-t", finalDur.toFixed(6), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", String(rate), "-an", outputFile], signal);
+    return finalDur;
+  }
+  return totalSeconds;
+}
+
   const framesDir = await fs.mkdtemp(path.join(os.tmpdir(), "flipbook-video-"));
   try {
     let clipped;
+    let layout;
+    let actualDuration = seconds;
     try {
-      ({ clipped } = await captureSlides(presentation, preset, (index) => path.join(framesDir, `${index + 1}.png`), { onProgress, signal }));
-      await runFfmpeg(videoArgs({ framesDir, count, seconds, rate, xfade, fadeSeconds, outputFile }), signal);
+      ({ clipped, layout } = await captureSlides(presentation, preset, (index) => path.join(framesDir, `${index + 1}.png`), { onProgress, signal }));
+      const { anyAnimated, bySlide } = await resolveAnimatedMedia(presentation, layout);
+      if (anyAnimated) {
+        actualDuration = await encodeAnimatedVideo({ framesDir, count, seconds, rate, xfade, fadeSeconds, outputFile, bySlide, signal });
+      } else {
+        await runFfmpeg(videoArgs({ framesDir, count, seconds, rate, xfade, fadeSeconds, outputFile }), signal);
+      }
     } catch (error) {
       if (error instanceof ExportCancelled) {
         await fs.rm(outputFile, { force: true });
@@ -583,9 +731,11 @@ export async function exportVideo(presentation, { preset: presetName = "instagra
       }
       throw error;
     }
+    const layoutPath = path.join(path.dirname(outputFile), "layout.json");
+    await fs.writeFile(layoutPath, JSON.stringify(layout, null, 2) + "\n");
     // Named after the video so it never replaces a README.txt that is already in the folder.
     const readme = `${outputFile}.txt`;
-    await fs.writeFile(readme, `Exported by Flipbook MD\nPresentation: ${presentation.title}\nFormat: video\nPreset: ${preset.label}\nDimensions: ${preset.width}x${preset.height}\nDuration: ${seconds}s\nFrame rate: ${rate} fps\nTransition: ${xfade ? `${transition}, ${fadeSeconds}s` : "none"}\nSlides: ${presentation.slides.length}\nFile: ${path.basename(outputFile)}\n\nEach slide is held for the same share of the duration. The file is H.264 in an MP4.\n`);
+    await fs.writeFile(readme, `Exported by Flipbook MD\nPresentation: ${presentation.title}\nFormat: video\nPreset: ${preset.label}\nDimensions: ${preset.width}x${preset.height}\nDuration: ${actualDuration}s\nFrame rate: ${rate} fps\nTransition: ${xfade ? `${transition}, ${fadeSeconds}s` : "none"}\nSlides: ${presentation.slides.length}\nFile: ${path.basename(outputFile)}\n\nEach slide is held for the same share of the duration. The file is H.264 in an MP4.\n`);
     return {
       format: "video",
       count: 1,
@@ -595,12 +745,13 @@ export async function exportVideo(presentation, { preset: presetName = "instagra
       height: preset.height,
       outputDir: path.dirname(outputFile),
       outputFile,
-      files: [path.basename(outputFile), path.basename(readme)],
-      duration: seconds,
+      files: [path.basename(outputFile), path.basename(readme), "layout.json"],
+      duration: actualDuration,
       fps: rate,
       transition: xfade ? transition : "none",
       transitionDuration: fadeSeconds,
-      clipped
+      clipped,
+      layout
     };
   } finally {
     await fs.rm(framesDir, { recursive: true, force: true });
