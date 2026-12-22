@@ -78,7 +78,7 @@ test("aborting a video during encoding kills ffmpeg and leaves no MP4", { skip: 
 test("without hooks the export result is unchanged apart from files", { skip: !hasChromium && "Chromium not installed" }, async () => {
   const deck = await discoverPresentation(talk);
   const result = await exportCarousel(deck, { outputDir: await tempDir() });
-  assert.deepEqual(Object.keys(result).sort(), ["clipped", "count", "files", "height", "outputDir", "preset", "width"]);
+  assert.deepEqual(Object.keys(result).sort(), ["clipped", "count", "files", "height", "layout", "outputDir", "preset", "width"]);
   assert.equal(result.cancelled, undefined);
 });
 
