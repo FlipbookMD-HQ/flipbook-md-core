@@ -113,6 +113,11 @@ export interface Playback {
   transition: Transition;
 }
 
+export interface PresentationWarning {
+  code: string;
+  message: string;
+}
+
 export interface Presentation {
   title: string;
   theme: string;
@@ -127,6 +132,7 @@ export interface Presentation {
   groupBlueprint?: unknown;
   blueprint?: Blueprint | null;
   playback?: Playback;
+  warnings?: PresentationWarning[];
 }
 
 export interface Preset {
