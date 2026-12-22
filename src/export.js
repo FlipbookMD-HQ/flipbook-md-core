@@ -414,6 +414,10 @@ async function captureSlides(presentation, preset, pathFor, { onProgress, signal
         const media = Array.from(content.querySelectorAll("img, video"))
           .map((el) => {
             const rect = el.getBoundingClientRect();
+            const radiusRaw = getComputedStyle(el).borderTopLeftRadius;
+            const radius = radiusRaw.endsWith("%")
+              ? Math.min(rect.width, rect.height) * ((parseFloat(radiusRaw) || 0) / 100)
+              : parseFloat(radiusRaw) || 0;
             return {
               kind: el.tagName.toLowerCase(),
               src: el.getAttribute("src") || "",
@@ -421,7 +425,8 @@ async function captureSlides(presentation, preset, pathFor, { onProgress, signal
               x: Math.round(rect.left - canvasRect.left),
               y: Math.round(rect.top - canvasRect.top),
               width: Math.round(rect.width),
-              height: Math.round(rect.height)
+              height: Math.round(rect.height),
+              borderRadius: Math.max(0, Math.round(radius))
             };
           })
           .filter((item) => item.width > 0 && item.height > 0);
@@ -467,7 +472,8 @@ async function captureSlides(presentation, preset, pathFor, { onProgress, signal
           x: item.x,
           y: item.y,
           width: item.width,
-          height: item.height
+          height: item.height,
+          borderRadius: item.borderRadius
         });
       }
       await page.locator("#canvas").screenshot({ path: pathFor(index, slide), animations: "disabled" });
@@ -586,7 +592,7 @@ function videoArgs({ framesDir, count, seconds, rate, xfade, fadeSeconds, output
  * Exports an MP4. `onProgress({ done, total })` fires after each slide frame; aborting `signal`
  * stops Chromium or ffmpeg and resolves with `{ cancelled: true }`.
  */
-export async function exportVideo(presentation, { preset: presetName = "instagram", outputDir = "dist/video", duration, fps = 30, transition = "none", transitionDuration = 0.4, onProgress, signal } = {}) {
+export async function exportVideo(presentation, { preset: presetName = "instagram", outputDir = "dist/video", duration, fps = 30, transition = "none", transitionDuration = 0.4, audio = false, onProgress, signal } = {}) {
   const preset = PRESETS[presetName];
   if (!preset) throw new Error(`Unknown preset "${presetName}". Choose ${presetList()}.`);
   const seconds = Number(duration);
@@ -637,9 +643,27 @@ function probeDuration(file) {
   });
 }
 
-async function resolveAnimatedMedia(presentation, layout) {
+function probeAudio(file) {
+  return new Promise((resolve) => {
+    const child = spawn("ffprobe", ["-v", "error", "-select_streams", "a:0", "-show_entries", "stream=codec_type", "-of", "csv=p=0", file], { stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    child.stdout.on("data", (chunk) => { out += chunk.toString(); });
+    child.on("error", () => resolve(false));
+    child.on("close", (code) => resolve(code === 0 && out.trim().length > 0));
+  });
+}
+
+function roundedAlphaFilter(width, height, borderRadius) {
+  const r = Math.min(borderRadius || 0, width / 2, height / 2);
+  if (r <= 0) return "";
+  const rStr = Number.isInteger(r) ? String(r) : r.toFixed(2);
+  return `,format=yuva420p,geq=lum='p(X,Y)':cb='p(X,Y)':cr='p(X,Y)':a='if(gt(abs(X-(W-1)/2),(W-1)/2-${rStr})*gt(abs(Y-(H-1)/2),(H-1)/2-${rStr}),if(lte(hypot(abs(X-(W-1)/2)-((W-1)/2-${rStr}),abs(Y-(H-1)/2)-((H-1)/2-${rStr})),${rStr}),alpha(X,Y),0),alpha(X,Y))'`;
+}
+
+async function resolveAnimatedMedia(presentation, layout, audio = false) {
   const bySlide = new Map();
   let anyAnimated = false;
+  let anyAudio = false;
   for (const item of layout) {
     if (!ANIMATED_EXT.test(item.src)) continue;
     const file = await resolveThemeAsset(presentation.root, item.src);
@@ -647,14 +671,16 @@ async function resolveAnimatedMedia(presentation, layout) {
     anyAnimated = true;
     const isGif = /\.gif$/i.test(file);
     const clipDuration = isGif ? 0 : await probeDuration(file);
+    const hasAudio = audio && !isGif ? await probeAudio(file) : false;
+    if (hasAudio) anyAudio = true;
     const list = bySlide.get(item.slide) ?? [];
-    list.push({ ...item, file, isGif, clipDuration });
+    list.push({ ...item, file, isGif, clipDuration, hasAudio });
     bySlide.set(item.slide, list);
   }
-  return { anyAnimated, bySlide };
+  return { anyAnimated, anyAudio, bySlide };
 }
 
-async function encodeAnimatedVideo({ framesDir, count, seconds, rate, xfade, fadeSeconds, outputFile, bySlide, signal }) {
+async function encodeAnimatedVideo({ framesDir, count, seconds, rate, xfade, fadeSeconds, outputFile, bySlide, includeAudio, signal }) {
   const baseSlice = seconds / count;
   const durations = [];
   for (let i = 1; i <= count; i += 1) {
@@ -669,43 +695,83 @@ async function encodeAnimatedVideo({ framesDir, count, seconds, rate, xfade, fad
     const segFile = path.join(framesDir, `seg-${i + 1}.mp4`);
     segFiles.push(segFile);
     const dur = durations[i];
+    const durStr = dur.toFixed(6);
     const framePng = path.join(framesDir, `${i + 1}.png`);
     const clips = bySlide.get(i + 1) ?? [];
+    const audioEncode = includeAudio ? ["-c:a", "aac", "-ar", "44100", "-ac", "2"] : ["-an"];
     if (!clips.length) {
-      await runFfmpeg(["-y", "-loop", "1", "-framerate", String(rate), "-t", dur.toFixed(6), "-i", framePng, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", String(rate), "-an", segFile], signal);
+      if (!includeAudio) {
+        await runFfmpeg(["-y", "-loop", "1", "-framerate", String(rate), "-t", durStr, "-i", framePng, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", String(rate), ...audioEncode, segFile], signal);
+      } else {
+        await runFfmpeg([
+          "-y", "-loop", "1", "-framerate", String(rate), "-t", durStr, "-i", framePng,
+          "-f", "lavfi", "-t", durStr, "-i", "anullsrc=channel_layout=stereo:sample_rate=44100",
+          "-map", "0:v", "-map", "1:a", "-t", durStr,
+          "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", String(rate), ...audioEncode, segFile
+        ], signal);
+      }
     } else {
-      const inputs = ["-loop", "1", "-framerate", String(rate), "-t", dur.toFixed(6), "-i", framePng];
+      const inputs = ["-loop", "1", "-framerate", String(rate), "-t", durStr, "-i", framePng];
       const filters = [];
       let prev = "0:v";
+      const audioClips = [];
       for (let k = 0; k < clips.length; k += 1) {
         const clip = clips[k];
         if (clip.isGif) inputs.push("-ignore_loop", "0", "-i", clip.file);
         else inputs.push("-i", clip.file);
         const idx = k + 1;
-        filters.push(`[${idx}:v]scale=${clip.width}:${clip.height}[m${idx}]`);
+        const alphaFilter = roundedAlphaFilter(clip.width, clip.height, clip.borderRadius);
+        filters.push(`[${idx}:v]scale=${clip.width}:${clip.height}${alphaFilter}[m${idx}]`);
         filters.push(`[${prev}][m${idx}]overlay=${clip.x}:${clip.y}:eof_action=pass[v${idx}]`);
         prev = `v${idx}`;
+        if (includeAudio && clip.hasAudio) audioClips.push(idx);
       }
-      await runFfmpeg(["-y", ...inputs, "-filter_complex", filters.join(";"), "-map", `[${prev}]`, "-t", dur.toFixed(6), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", String(rate), "-an", segFile], signal);
+      const maps = ["-map", `[${prev}]`];
+      if (includeAudio) {
+        if (audioClips.length === 0) {
+          const silenceIdx = clips.length + 1;
+          inputs.push("-f", "lavfi", "-t", durStr, "-i", "anullsrc=channel_layout=stereo:sample_rate=44100");
+          maps.push("-map", `${silenceIdx}:a`);
+        } else if (audioClips.length === 1) {
+          const idx = audioClips[0];
+          filters.push(`[${idx}:a]aresample=44100,aformat=channel_layouts=stereo,apad=whole_dur=${durStr},atrim=0:${durStr}[aout]`);
+          maps.push("-map", "[aout]");
+        } else {
+          for (const idx of audioClips) {
+            filters.push(`[${idx}:a]aresample=44100,aformat=channel_layouts=stereo,apad=whole_dur=${durStr},atrim=0:${durStr}[a${idx}]`);
+          }
+          filters.push(`${audioClips.map((idx) => `[a${idx}]`).join("")}amix=inputs=${audioClips.length}:duration=longest[aout]`);
+          maps.push("-map", "[aout]");
+        }
+      }
+      await runFfmpeg(["-y", ...inputs, "-filter_complex", filters.join(";"), ...maps, "-t", durStr, "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", String(rate), ...audioEncode, segFile], signal);
     }
   }
   if (!xfade || count < 2) {
     const concatList = path.join(framesDir, "concat.txt");
     await fs.writeFile(concatList, segFiles.map((f) => `file '${f.replace(/'/g, "'\\''")}'`).join("\n"));
-    await runFfmpeg(["-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", "-an", outputFile], signal);
+    const audioOut = includeAudio ? [] : ["-an"];
+    await runFfmpeg(["-y", "-f", "concat", "-safe", "0", "-i", concatList, "-c", "copy", ...audioOut, outputFile], signal);
   } else {
     const inputs = segFiles.flatMap((f) => ["-i", f]);
     const chain = [];
-    let last = "0:v";
+    let lastV = "0:v";
+    let lastA = "0:a";
     let elapsed = durations[0];
     for (let i = 1; i < count; i += 1) {
       const offset = Math.max(0, elapsed - i * fadeSeconds);
-      chain.push(`[${last}][${i}:v]xfade=transition=${xfade}:duration=${fadeSeconds}:offset=${offset.toFixed(6)}[xf${i}]`);
-      last = `xf${i}`;
+      chain.push(`[${lastV}][${i}:v]xfade=transition=${xfade}:duration=${fadeSeconds}:offset=${offset.toFixed(6)}[xf${i}]`);
+      lastV = `xf${i}`;
+      if (includeAudio) {
+        chain.push(`[${lastA}][${i}:a]acrossfade=d=${fadeSeconds}[af${i}]`);
+        lastA = `af${i}`;
+      }
       elapsed += durations[i];
     }
     const finalDur = Math.max(0.1, elapsed - (count - 1) * fadeSeconds);
-    await runFfmpeg(["-y", ...inputs, "-filter_complex", chain.join(";"), "-map", `[${last}]`, "-t", finalDur.toFixed(6), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", String(rate), "-an", outputFile], signal);
+    const maps = includeAudio ? ["-map", `[${lastV}]`, "-map", `[${lastA}]`] : ["-map", `[${lastV}]`];
+    const audioEncode = includeAudio ? ["-c:a", "aac", "-ar", "44100", "-ac", "2"] : ["-an"];
+    await runFfmpeg(["-y", ...inputs, "-filter_complex", chain.join(";"), ...maps, "-t", finalDur.toFixed(6), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", String(rate), ...audioEncode, outputFile], signal);
     return finalDur;
   }
   return totalSeconds;
@@ -718,9 +784,9 @@ async function encodeAnimatedVideo({ framesDir, count, seconds, rate, xfade, fad
     let actualDuration = seconds;
     try {
       ({ clipped, layout } = await captureSlides(presentation, preset, (index) => path.join(framesDir, `${index + 1}.png`), { onProgress, signal }));
-      const { anyAnimated, bySlide } = await resolveAnimatedMedia(presentation, layout);
+      const { anyAnimated, anyAudio, bySlide } = await resolveAnimatedMedia(presentation, layout, audio);
       if (anyAnimated) {
-        actualDuration = await encodeAnimatedVideo({ framesDir, count, seconds, rate, xfade, fadeSeconds, outputFile, bySlide, signal });
+        actualDuration = await encodeAnimatedVideo({ framesDir, count, seconds, rate, xfade, fadeSeconds, outputFile, bySlide, includeAudio: Boolean(audio && anyAudio), signal });
       } else {
         await runFfmpeg(videoArgs({ framesDir, count, seconds, rate, xfade, fadeSeconds, outputFile }), signal);
       }
@@ -750,6 +816,7 @@ async function encodeAnimatedVideo({ framesDir, count, seconds, rate, xfade, fad
       fps: rate,
       transition: xfade ? transition : "none",
       transitionDuration: fadeSeconds,
+      audio: Boolean(audio),
       clipped,
       layout
     };
