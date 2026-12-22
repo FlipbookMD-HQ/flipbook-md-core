@@ -6,7 +6,7 @@ export type Canvas = "midnight" | "light" | "paper" | "forest";
 export type TemplateRole = "cover" | "toc" | "topics" | "media" | "quote" | "callout" | "timeline" | "content";
 export type TemplateLayout = "poster" | "list" | "topics" | "media" | "quote" | "callout" | "timeline" | "content" | "full-bleed" | "two-column";
 export type TemplateDensity = "short" | "medium";
-export type BlockKind = "heading" | "paragraph" | "list" | "image" | "code" | "quote" | "table" | (string & {});
+export type BlockKind = "heading" | "paragraph" | "list" | "image" | "video" | "code" | "quote" | "table" | (string & {});
 
 export interface TemplateArea {
   column: string;
@@ -572,7 +572,8 @@ export function removeFile(file: string, options: { roots: string[] }): Promise<
 
 // Deck images (US-16).
 export const MAX_ASSET_BYTES: number;
-export const ASSET_TYPES: Readonly<Record<".png" | ".jpg" | ".jpeg" | ".gif" | ".webp" | ".svg", string>>;
+export const MAX_VIDEO_BYTES: number;
+export const ASSET_TYPES: Readonly<Record<".png" | ".jpg" | ".jpeg" | ".gif" | ".webp" | ".svg" | ".mp4" | ".webm", string>>;
 export type AssetErrorCode = "ASSET_TOO_LARGE" | "ASSET_TYPE" | "ASSET_CONTENT_MISMATCH" | "ASSET_NOT_FOUND";
 export class AssetError extends Error {
   constructor(code: AssetErrorCode, message: string, details?: Record<string, unknown>);

@@ -132,7 +132,7 @@
 
   a { color: var(--slide-accent); }
 
-  img { max-width: 100%; max-height: 45vh; object-fit: contain; border-radius: 12px; }
+  img, video { max-width: 100%; max-height: 45vh; object-fit: contain; border-radius: 12px; }
 
   table { display: block; max-width: 100%; overflow: auto; border-collapse: collapse; }
 

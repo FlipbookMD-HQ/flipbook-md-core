@@ -8,14 +8,21 @@ import { ValidationError, atomicCreate, removeFile } from "./writer.js";
 /** The largest image a deck takes: core's export inline limit. */
 export const MAX_ASSET_BYTES = 8 * 1024 * 1024;
 
+/** The largest video clip a deck takes (MP4/WebM). */
+export const MAX_VIDEO_BYTES = 64 * 1024 * 1024;
+
 export const ASSET_TYPES = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".gif": "image/gif",
   ".webp": "image/webp",
-  ".svg": "image/svg+xml"
+  ".svg": "image/svg+xml",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm"
 };
+
+const VIDEO_EXTS = new Set([".mp4", ".webm"]);
 
 export class AssetError extends Error {
   /** `code` is ASSET_TOO_LARGE, ASSET_TYPE, ASSET_CONTENT_MISMATCH or ASSET_NOT_FOUND. */
@@ -52,28 +59,34 @@ function looksLike(ext, buf) {
       }
       return SVG_ROOT.test(text.replace(/^﻿/, ""));
     }
+    case ".mp4":
+      return buf.length >= 12 && buf.subarray(4, 8).toString("latin1") === "ftyp";
+    case ".webm":
+      return buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
     default:
       return false;
   }
 }
 
-const TYPE_NAMES = { ".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".gif": "GIF", ".webp": "WebP", ".svg": "SVG" };
+const TYPE_NAMES = { ".png": "PNG", ".jpg": "JPEG", ".jpeg": "JPEG", ".gif": "GIF", ".webp": "WebP", ".svg": "SVG", ".mp4": "MP4", ".webm": "WebM" };
 
 /**
- * Checks an upload against D19: the extension, the 8 MB limit and that the bytes are that kind of
- * image. Returns `{ ext, mime }`; throws AssetError.
+ * Checks an upload against D19/D61: the extension, the size limit (8 MB for images, 64 MB for
+ * videos) and that the bytes match the extension. Returns `{ ext, mime }`; throws AssetError.
  */
 export function checkAsset(fileName, data) {
   const ext = path.extname(String(fileName ?? "")).toLowerCase();
   if (!ASSET_TYPES[ext]) {
-    throw new AssetError("ASSET_TYPE", "Upload a PNG, JPEG, GIF, WebP or SVG image.", { fileName });
+    throw new AssetError("ASSET_TYPE", "Upload a PNG, JPEG, GIF, WebP, SVG, MP4 or WebM file.", { fileName });
   }
   const buf = bytesOf(data);
-  if (buf.length > MAX_ASSET_BYTES) {
-    throw new AssetError("ASSET_TOO_LARGE", "Images can be at most 8 MB.", { fileName, bytes: buf.length });
+  const isVideo = VIDEO_EXTS.has(ext);
+  const limit = isVideo ? MAX_VIDEO_BYTES : MAX_ASSET_BYTES;
+  if (buf.length > limit) {
+    throw new AssetError("ASSET_TOO_LARGE", isVideo ? "Videos can be at most 64 MB." : "Images can be at most 8 MB.", { fileName, bytes: buf.length });
   }
   if (!looksLike(ext, buf)) {
-    throw new AssetError("ASSET_CONTENT_MISMATCH", `This file isn't a real ${TYPE_NAMES[ext]} image.`, { fileName });
+    throw new AssetError("ASSET_CONTENT_MISMATCH", `This file isn't a real ${TYPE_NAMES[ext]} ${isVideo ? "video" : "image"}.`, { fileName });
   }
   return { ext, mime: ASSET_TYPES[ext] };
 }
