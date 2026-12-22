@@ -54,6 +54,7 @@ export interface Chrome {
 }
 
 export interface BlueprintRules {
+  like?: string;
   template?: string | null;
   max_chars?: number;
   max_items?: number;
