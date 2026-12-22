@@ -194,7 +194,8 @@ export async function loadSingleFile(filePath, options = {}) {
     root,
     sourcePath: absolutePath,
     templates,
-    slides: []
+    slides: [],
+    warnings: []
   };
   await applyDeckGroup(deck, parsed.data);
   deck.slides = await Promise.all(chunks.map((chunk, index) => normalizedSlide(chunk, index, root, root, `slide ${index + 1}`, deck.templates)));
@@ -221,7 +222,8 @@ export async function loadDirectoryProject(projectPath, options = {}) {
     root,
     sourcePath: root,
     templates: await loadDeckTemplates(root),
-    slides: []
+    slides: [],
+    warnings: []
   };
   await applyDeckGroup(deck, manifest);
   const slides = [];
@@ -265,7 +267,15 @@ async function applyDeckGroup(deck, meta) {
   }
   const style = String(meta?.style ?? group?.style ?? "").trim();
   if (style) deck.style = style;
-  if (!deck.themeCss && style) deck.themeCss = await loadNamedTheme(style);
+  if (!deck.themeCss && style) {
+    deck.themeCss = await loadNamedTheme(style);
+  } else if (deck.themeCss && style) {
+    deck.warnings ??= [];
+    deck.warnings.push({
+      code: "THEME_OVERRIDDEN",
+      message: `Local presentation.css overrides style "${style}". Remove presentation.css to use the "${style}" theme.`
+    });
+  }
   if ((meta?.theme == null || String(meta.theme).trim() === "") && group?.canvas) deck.theme = group.canvas;
   const chrome = parseChrome(mergeChrome(group?.chromeSource ?? null, meta?.chrome ?? null));
   if (chrome) deck.chrome = chrome;

@@ -124,3 +124,48 @@ test("export html keeps custom css inside the slide shadow", async () => fixture
   assert.doesNotMatch(html, /<\/style><script>alert\(1\)<\/script>/);
   assert.doesNotMatch(html, /#previous|#fullscreen|\.nav-button/);
 }));
+
+test("emits THEME_OVERRIDDEN warning when both style and presentation.css exist (directory and single-file)", async () => fixture(async dir => {
+  const projectDir = path.join(dir, "project");
+  await fs.mkdir(path.join(projectDir, "slides"), { recursive: true });
+  await fs.writeFile(path.join(projectDir, "presentation.yml"), "title: Conflict\nstyle: marvel-jarvis\nslides:\n  - slides/01.md\n");
+  await fs.writeFile(path.join(projectDir, "slides", "01.md"), "# One");
+  await fs.writeFile(path.join(projectDir, "presentation.css"), ":root { --slide-bg: #123456; }\n");
+
+  const projectDeck = await loadDirectoryProject(projectDir);
+  assert.match(projectDeck.themeCss, /#123456/);
+  assert.equal(projectDeck.warnings.length, 1);
+  assert.equal(projectDeck.warnings[0].code, "THEME_OVERRIDDEN");
+  assert.match(projectDeck.warnings[0].message, /presentation\.css/);
+  assert.match(projectDeck.warnings[0].message, /marvel-jarvis/);
+
+  const singleDir = path.join(dir, "single");
+  await fs.mkdir(singleDir, { recursive: true });
+  const singleFile = path.join(singleDir, "demo.slide.md");
+  await fs.writeFile(singleFile, "---\ntitle: Single Conflict\nstyle: marvel-jarvis\n---\n# One\n");
+  await fs.writeFile(path.join(singleDir, "presentation.css"), ":root { --slide-bg: #654321; }\n");
+
+  const singleDeck = await loadSingleFile(singleFile);
+  assert.match(singleDeck.themeCss, /#654321/);
+  assert.equal(singleDeck.warnings.length, 1);
+  assert.equal(singleDeck.warnings[0].code, "THEME_OVERRIDDEN");
+  assert.match(singleDeck.warnings[0].message, /presentation\.css/);
+  assert.match(singleDeck.warnings[0].message, /marvel-jarvis/);
+}));
+
+test("warnings is empty when only style or only presentation.css is present", async () => fixture(async dir => {
+  const styleOnly = path.join(dir, "style-only.slide.md");
+  await fs.writeFile(styleOnly, "---\ntitle: Style Only\nstyle: marvel-jarvis\n---\n# One\n");
+  const styleDeck = await loadSingleFile(styleOnly);
+  assert.ok(styleDeck.themeCss.length > 0);
+  assert.deepEqual(styleDeck.warnings, []);
+
+  const cssOnlyDir = path.join(dir, "css-only");
+  await fs.mkdir(cssOnlyDir, { recursive: true });
+  const cssOnly = path.join(cssOnlyDir, "demo.slide.md");
+  await fs.writeFile(cssOnly, "# One\n");
+  await fs.writeFile(path.join(cssOnlyDir, "presentation.css"), ":root { --slide-bg: #abcdef; }\n");
+  const cssDeck = await loadSingleFile(cssOnly);
+  assert.match(cssDeck.themeCss, /#abcdef/);
+  assert.deepEqual(cssDeck.warnings, []);
+}));
