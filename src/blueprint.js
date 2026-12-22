@@ -148,12 +148,17 @@ export function normalizeBlueprint(parsed, extraTemplates = {}) {
     throw new Error("blueprint.yml must define a \"types\" map.");
   }
 
-  const types = {};
+  const rawTypes = {};
   for (const [name, rules] of Object.entries(parsed.types)) {
     if (!TYPE_NAME.test(name)) {
       throw new Error(`blueprint.yml type "${name}" is not a valid type name.`);
     }
-    types[name] = normalizeRules(rules, `type "${name}"`, extraTemplates);
+    rawTypes[name] = normalizeRules(rules, `type "${name}"`, extraTemplates);
+  }
+
+  const types = {};
+  for (const name of Object.keys(rawTypes)) {
+    types[name] = resolveTypeRules(name, rawTypes, types, []);
   }
 
   const pages = parsed.pages.map((step, index) => normalizePage(step, index, types));
@@ -190,18 +195,56 @@ function normalizePage(step, index, types) {
   return { type, any: null, repeat, ...extra };
 }
 
+const EXPLICIT_TEMPLATE = Symbol("flipbook.explicitTemplate");
+
 function normalizeRules(rules, where, extraTemplates = {}) {
   if (!rules || typeof rules !== "object" || Array.isArray(rules)) {
     throw new Error(`blueprint.yml ${where} must be a mapping.`);
   }
+  const hasTemplate = Object.hasOwn(rules, "template");
   const template = rules.template == null ? null : String(rules.template).trim().toLowerCase();
   if (template && !TEMPLATES[template] && !extraTemplates[template]) {
     throw new Error(`blueprint.yml ${where} uses unknown template "${template}".`);
   }
-  return {
+  const result = {
     template,
     ...overrides(rules, where)
   };
+  if (hasTemplate) Object.defineProperty(result, EXPLICIT_TEMPLATE, { value: true, enumerable: false });
+  if (rules.like != null) {
+    const like = typeof rules.like === "string" ? rules.like.trim() : "";
+    if (!TYPE_NAME.test(like)) {
+      throw new Error(`blueprint.yml ${where} has an invalid like "${rules.like}".`);
+    }
+    result.like = like;
+  }
+  return result;
+}
+
+function resolveTypeRules(name, rawTypes, resolved, stack) {
+  if (Object.hasOwn(resolved, name)) return resolved[name];
+  if (stack.includes(name)) {
+    throw new Error(`blueprint.yml type "${name}" has a cyclic "like" reference (${[...stack, name].join(" -> ")}).`);
+  }
+  const raw = rawTypes[name];
+  if (!raw.like) {
+    resolved[name] = raw;
+    return raw;
+  }
+  if (!Object.hasOwn(rawTypes, raw.like)) {
+    throw new Error(`blueprint.yml type "${name}" uses unknown like type "${raw.like}".`);
+  }
+  const parent = resolveTypeRules(raw.like, rawTypes, resolved, [...stack, name]);
+  const merged = {
+    ...parent,
+    ...raw,
+    template: raw[EXPLICIT_TEMPLATE] ? raw.template : parent.template
+  };
+  for (const field of ["require", "allow", "forbid"]) {
+    if (merged[field]) merged[field] = [...merged[field]];
+  }
+  resolved[name] = merged;
+  return merged;
 }
 
 function overrides(source, where) {
