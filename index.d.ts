@@ -167,6 +167,8 @@ export interface MediaRect {
   width: number;
   height: number;
   borderRadius?: number;
+  /** The computed CSS object-fit, which the video export follows. */
+  objectFit?: string;
 }
 
 export interface ExportResult {

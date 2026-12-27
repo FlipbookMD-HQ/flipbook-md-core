@@ -188,3 +188,43 @@ test("exportVideo masks overlay corners using computed border-radius and leaves 
   const staticProbe = JSON.parse(staticProbeJson);
   assert.equal(staticProbe.streams.some((s) => s.codec_type === "audio"), false);
 });
+
+test("exportVideo keeps a clip's shape: whole in its own slot, cropped in a full-bleed one", { skip: !(hasChromium && hasFfmpeg) && "Chromium or ffmpeg not installed" }, async () => {
+  const dir = await tempDir();
+  await fs.mkdir(path.join(dir, "assets"));
+  // A red square in the middle of a wide blue clip: it stays square only if the clip is not stretched.
+  await execFileAsync("ffmpeg", [
+    "-y", "-f", "lavfi", "-i", "color=c=blue:s=640x360:d=1:r=10,drawbox=x=220:y=80:w=200:h=200:color=red:t=fill",
+    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-an", path.join(dir, "assets/wide.mp4")
+  ]);
+  await fs.writeFile(path.join(dir, "presentation.css"), '.content[data-layout="quote"] video { width: 600px; height: 600px; max-height: none; object-fit: contain; }\n');
+  const clip = "![wide](assets/wide.mp4)\n";
+  await fs.writeFile(path.join(dir, "talk.slide.md"), `${clip}\n---\n\n<!-- layout: full-bleed -->\n\n${clip}\n---\n\n<!-- layout: quote -->\n\n${clip}`);
+  const deck = await discoverPresentation(path.join(dir, "talk.slide.md"));
+  const outFile = path.join(dir, "out/shape.mp4");
+  const { layout } = await exportVideo(deck, { preset: "x", duration: 3, fps: 10, outputDir: outFile });
+
+  assert.deepEqual(layout.map((item) => item.objectFit), ["contain", "cover", "contain"]);
+  assert.equal(layout[0].width, 640, "Without a layout the slot has the clip's own size, not 300×150");
+  assert.equal(layout[0].height, 360);
+
+  for (const [index, slot] of layout.entries()) {
+    const { stdout: rgb } = await execFileAsync("ffmpeg", [
+      "-v", "error", "-ss", String(index + 0.5), "-i", outFile, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"
+    ], { encoding: "buffer", maxBuffer: 10 * 1024 * 1024 });
+    const at = (px, py) => [...rgb.subarray((py * 1080 + px) * 3, (py * 1080 + px) * 3 + 3)];
+    const isRed = ([r, , b]) => r > 150 && b < 100;
+    const midX = slot.x + Math.floor(slot.width / 2);
+    const midY = slot.y + Math.floor(slot.height / 2);
+    let across = 0;
+    let down = 0;
+    for (let i = 0; i < 1080; i += 1) {
+      if (isRed(at(i, midY))) across += 1;
+      if (isRed(at(midX, i))) down += 1;
+    }
+    assert.ok(across > 100, `Slide ${index + 1}: the clip is visible`);
+    assert.ok(Math.abs(across - down) <= 4, `Slide ${index + 1}: the square is ${across}×${down}`);
+    const [, , corner] = at(slot.x + 4, slot.y + 4);
+    assert.equal(corner > 180, index !== 2, `Slide ${index + 1}: only the contained clip leaves the slide visible around it`);
+  }
+});
