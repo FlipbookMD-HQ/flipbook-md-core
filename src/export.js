@@ -404,7 +404,8 @@ async function captureSlides(presentation, preset, pathFor, { onProgress, signal
     for (const [index, slide] of presentation.slides.entries()) {
       throwIfAborted(signal);
       const rawSrcs = extractMediaSrcs(slide.html);
-      await page.setContent(await renderExportDocument(presentation, slide, index, preset), { waitUntil: "load" });
+      const sized = { ...slide, html: await withClipSizes(slide.html, presentation.root) };
+      await page.setContent(await renderExportDocument(presentation, sized, index, preset), { waitUntil: "load" });
       await page.evaluate(() => document.fonts.ready);
       const { elements, media } = await page.evaluate(() => {
         const shadow = document.getElementById("canvas").shadowRoot;
@@ -414,7 +415,7 @@ async function captureSlides(presentation, preset, pathFor, { onProgress, signal
         const media = Array.from(content.querySelectorAll("img, video"))
           .map((el) => {
             const rect = el.getBoundingClientRect();
-            const radiusRaw = getComputedStyle(el).borderTopLeftRadius;
+            const { borderTopLeftRadius: radiusRaw, objectFit } = getComputedStyle(el);
             const radius = radiusRaw.endsWith("%")
               ? Math.min(rect.width, rect.height) * ((parseFloat(radiusRaw) || 0) / 100)
               : parseFloat(radiusRaw) || 0;
@@ -426,7 +427,8 @@ async function captureSlides(presentation, preset, pathFor, { onProgress, signal
               y: Math.round(rect.top - canvasRect.top),
               width: Math.round(rect.width),
               height: Math.round(rect.height),
-              borderRadius: Math.max(0, Math.round(radius))
+              borderRadius: Math.max(0, Math.round(radius)),
+              objectFit
             };
           })
           .filter((item) => item.width > 0 && item.height > 0);
@@ -473,7 +475,8 @@ async function captureSlides(presentation, preset, pathFor, { onProgress, signal
           y: item.y,
           width: item.width,
           height: item.height,
-          borderRadius: item.borderRadius
+          borderRadius: item.borderRadius,
+          objectFit: item.objectFit
         });
       }
       await page.locator("#canvas").screenshot({ path: pathFor(index, slide), animations: "disabled" });
@@ -487,6 +490,49 @@ async function captureSlides(presentation, preset, pathFor, { onProgress, signal
     await browser.close().catch(() => {});
   }
   return { clipped, layout };
+}
+
+/** The width and height a clip is shown at, or null when ffprobe cannot tell. */
+function probeSize(file) {
+  return new Promise((resolve) => {
+    const child = spawn("ffprobe", ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height:stream_side_data=rotation", "-of", "json", file], { stdio: ["ignore", "pipe", "ignore"] });
+    let out = "";
+    child.stdout.on("data", (chunk) => { out += chunk.toString(); });
+    child.on("error", () => resolve(null));
+    child.on("close", () => {
+      try {
+        const { width, height, side_data_list: sideData = [] } = JSON.parse(out).streams[0];
+        if (!(width > 0 && height > 0)) return resolve(null);
+        // Phones store upright clips sideways, with a rotation.
+        const turned = sideData.some(({ rotation }) => Math.abs(rotation ?? 0) % 180 === 90);
+        resolve(turned ? { width: height, height: width } : { width, height });
+      } catch {
+        resolve(null);
+      }
+    });
+  });
+}
+
+/**
+ * The export page does not load clips, and a browser lays out an unloaded one as 300×150.
+ * A transparent poster of the clip's size gives it the same slot as in the player.
+ */
+async function withClipSizes(html, root) {
+  const source = String(html ?? "");
+  let result = "";
+  let cursor = 0;
+  for (const match of source.matchAll(/<video\b[^>]*>/gi)) {
+    if (/\sposter\s*=/i.test(match[0])) continue;
+    const [src] = extractMediaSrcs(match[0]);
+    const file = src ? await resolveThemeAsset(root, stripFilePrefix(src)) : null;
+    const size = file ? await probeSize(file) : null;
+    if (!size) continue;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size.width}" height="${size.height}"/>`;
+    const at = match.index + "<video".length;
+    result += `${source.slice(cursor, at)} poster="data:image/svg+xml,${encodeURIComponent(svg)}"`;
+    cursor = at;
+  }
+  return result + source.slice(cursor);
 }
 
 function extractMediaSrcs(html) {
@@ -660,6 +706,13 @@ function roundedAlphaFilter(width, height, borderRadius) {
   return `,format=yuva420p,geq=lum='p(X,Y)':cb='p(X,Y)':cr='p(X,Y)':a='if(gt(abs(X-(W-1)/2),(W-1)/2-${rStr})*gt(abs(Y-(H-1)/2),(H-1)/2-${rStr}),if(lte(hypot(abs(X-(W-1)/2)-((W-1)/2-${rStr}),abs(Y-(H-1)/2)-((H-1)/2-${rStr})),${rStr}),alpha(X,Y),0),alpha(X,Y))'`;
 }
 
+/** Fits a clip into its slot the way the slide's object-fit does, without changing its shape. */
+function fitFilter({ width, height, objectFit }) {
+  if (objectFit === "fill") return `scale=${width}:${height}`;
+  if (objectFit === "cover") return `scale=${width}:${height}:force_original_aspect_ratio=increase,crop=${width}:${height}`;
+  return `scale=${width}:${height}:force_original_aspect_ratio=decrease,format=yuva444p,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:color=black@0`;
+}
+
 async function resolveAnimatedMedia(presentation, layout, audio = false) {
   const bySlide = new Map();
   let anyAnimated = false;
@@ -721,7 +774,7 @@ async function encodeAnimatedVideo({ framesDir, count, seconds, rate, xfade, fad
         else inputs.push("-i", clip.file);
         const idx = k + 1;
         const alphaFilter = roundedAlphaFilter(clip.width, clip.height, clip.borderRadius);
-        filters.push(`[${idx}:v]scale=${clip.width}:${clip.height}${alphaFilter}[m${idx}]`);
+        filters.push(`[${idx}:v]${fitFilter(clip)}${alphaFilter}[m${idx}]`);
         filters.push(`[${prev}][m${idx}]overlay=${clip.x}:${clip.y}:eof_action=pass[v${idx}]`);
         prev = `v${idx}`;
         if (includeAudio && clip.hasAudio) audioClips.push(idx);
